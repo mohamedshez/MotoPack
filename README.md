@@ -33,6 +33,7 @@ elevation-aware routes, proactive weather alerts, push-to-talk voice and an offl
 - [Working with AI assistants](#working-with-ai-assistants)
 - [Known gaps](#known-gaps)
 - [Roadmap](ROADMAP.md)
+- [iOS handover guide](docs/IOS_HANDOVER.md)
 
 ## What it does
 
@@ -332,4 +333,6 @@ Tips for using Claude, ChatGPT or another coding assistant on this repository:
 
 ## Roadmap
 
-Planned features and a checklist of everything built so far are in [ROADMAP.md](ROADMAP.md).
+Fixes in progress, planned features and a checklist of everything built so far are in
+[ROADMAP.md](ROADMAP.md). The plan for an iPhone and iPad version is in the
+[iOS handover guide](docs/IOS_HANDOVER.md).
