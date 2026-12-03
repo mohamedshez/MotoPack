@@ -7,6 +7,10 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.ui.theme.HudThemeMode
+import com.example.util.DistanceUnit
+import com.example.util.RiderUnits
+import com.example.util.SpeedUnit
+import com.example.util.TemperatureUnit
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -23,8 +27,19 @@ data class RiderSettings(
     val pttAutoPlay: Boolean = true,
     val proactiveWeatherPushEnabled: Boolean = true,
     val hudHapticsEnabled: Boolean = true,
-    val smartBatterySaverEnabled: Boolean = false
-)
+    val smartBatterySaverEnabled: Boolean = false,
+    val largeFontMode: Boolean = false,
+    val speedUnit: SpeedUnit = SpeedUnit.KMH,
+    val distanceUnit: DistanceUnit = DistanceUnit.KM,
+    val temperatureUnit: TemperatureUnit = TemperatureUnit.C
+) {
+    val units: RiderUnits
+        get() = RiderUnits(
+            speedUnit = speedUnit,
+            distanceUnit = distanceUnit,
+            temperatureUnit = temperatureUnit
+        )
+}
 
 data class GuestSessionState(
     val firstStartedAtMs: Long = 0L,
@@ -47,6 +62,11 @@ class MotoPackPreferences(private val context: Context) {
         val PROACTIVE_WEATHER_PUSH_ENABLED = booleanPreferencesKey("proactive_weather_push_enabled")
         val HUD_HAPTICS_ENABLED = booleanPreferencesKey("hud_haptics_enabled")
         val SMART_BATTERY_SAVER_ENABLED = booleanPreferencesKey("smart_battery_saver_enabled")
+        val LARGE_FONT_MODE = booleanPreferencesKey("large_font_mode")
+        val SPEED_UNIT = stringPreferencesKey("speed_unit")
+        val DISTANCE_UNIT = stringPreferencesKey("distance_unit")
+        val TEMPERATURE_UNIT = stringPreferencesKey("temperature_unit")
+        val RECENT_ROUTE_SEARCHES = stringPreferencesKey("recent_route_searches")
         val GUEST_FIRST_STARTED_AT_MS = androidx.datastore.preferences.core.longPreferencesKey("guest_first_started_at_ms")
         val GUEST_ACTIVE_SESSION = booleanPreferencesKey("guest_active_session")
     }
@@ -55,6 +75,15 @@ class MotoPackPreferences(private val context: Context) {
         val mode = prefs[Keys.HUD_THEME_MODE]?.let {
             runCatching { HudThemeMode.valueOf(it) }.getOrNull()
         } ?: HudThemeMode.AUTO
+        val speedUnit = prefs[Keys.SPEED_UNIT]?.let {
+            runCatching { SpeedUnit.valueOf(it) }.getOrNull()
+        } ?: SpeedUnit.KMH
+        val distanceUnit = prefs[Keys.DISTANCE_UNIT]?.let {
+            runCatching { DistanceUnit.valueOf(it) }.getOrNull()
+        } ?: DistanceUnit.KM
+        val tempUnit = prefs[Keys.TEMPERATURE_UNIT]?.let {
+            runCatching { TemperatureUnit.valueOf(it) }.getOrNull()
+        } ?: TemperatureUnit.C
         RiderSettings(
             hudThemeMode = mode,
             ecoRideMode = prefs[Keys.ECO_RIDE_MODE] ?: false,
@@ -65,8 +94,20 @@ class MotoPackPreferences(private val context: Context) {
             pttAutoPlay = prefs[Keys.PTT_AUTO_PLAY] ?: true,
             proactiveWeatherPushEnabled = prefs[Keys.PROACTIVE_WEATHER_PUSH_ENABLED] ?: true,
             hudHapticsEnabled = prefs[Keys.HUD_HAPTICS_ENABLED] ?: true,
-            smartBatterySaverEnabled = prefs[Keys.SMART_BATTERY_SAVER_ENABLED] ?: false
+            smartBatterySaverEnabled = prefs[Keys.SMART_BATTERY_SAVER_ENABLED] ?: false,
+            largeFontMode = prefs[Keys.LARGE_FONT_MODE] ?: false,
+            speedUnit = speedUnit,
+            distanceUnit = distanceUnit,
+            temperatureUnit = tempUnit
         )
+    }
+
+    val recentRouteSearchesFlow: Flow<List<String>> = context.motoPackDataStore.data.map { prefs ->
+        prefs[Keys.RECENT_ROUTE_SEARCHES]
+            ?.split("\n")
+            ?.map { it.trim() }
+            ?.filter { it.isNotBlank() }
+            ?: emptyList()
     }
 
     val guestSessionFlow: Flow<GuestSessionState> = context.motoPackDataStore.data.map { prefs ->
@@ -130,5 +171,35 @@ class MotoPackPreferences(private val context: Context) {
 
     suspend fun setSmartBatterySaverEnabled(enabled: Boolean) {
         context.motoPackDataStore.edit { it[Keys.SMART_BATTERY_SAVER_ENABLED] = enabled }
+    }
+
+    suspend fun setLargeFontMode(enabled: Boolean) {
+        context.motoPackDataStore.edit { it[Keys.LARGE_FONT_MODE] = enabled }
+    }
+
+    suspend fun setSpeedUnit(unit: SpeedUnit) {
+        context.motoPackDataStore.edit { it[Keys.SPEED_UNIT] = unit.name }
+    }
+
+    suspend fun setDistanceUnit(unit: DistanceUnit) {
+        context.motoPackDataStore.edit { it[Keys.DISTANCE_UNIT] = unit.name }
+    }
+
+    suspend fun setTemperatureUnit(unit: TemperatureUnit) {
+        context.motoPackDataStore.edit { it[Keys.TEMPERATURE_UNIT] = unit.name }
+    }
+
+    suspend fun recordRecentRouteSearch(query: String) {
+        val clean = query.trim().replace("\n", " ")
+        if (clean.isBlank() || clean.equals("Your Location", ignoreCase = true)) return
+        context.motoPackDataStore.edit { prefs ->
+            val current = prefs[Keys.RECENT_ROUTE_SEARCHES]
+                ?.split("\n")
+                ?.map { it.trim() }
+                ?.filter { it.isNotBlank() }
+                ?: emptyList()
+            val updated = (listOf(clean) + current.filterNot { it.equals(clean, ignoreCase = true) }).take(10)
+            prefs[Keys.RECENT_ROUTE_SEARCHES] = updated.joinToString("\n")
+        }
     }
 }

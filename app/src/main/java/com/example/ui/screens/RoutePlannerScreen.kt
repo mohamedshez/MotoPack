@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,14 +23,21 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Air
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.LocalGasStation
+import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.OfflinePin
+import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Route
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.Button
@@ -37,6 +45,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -60,6 +69,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
@@ -72,7 +82,11 @@ import com.example.data.local.MapAreaDownloadProgress
 import com.example.data.local.OfflineMapAreaEntity
 import com.example.data.local.OfflineRouteEntity
 import com.example.data.remote.ComputedMotoRoute
+import com.example.data.remote.PlaceSearchSuggestion
 import com.example.location.LiveGpsFix
+import com.example.util.RiderUnits
+import com.example.util.SpeedUnit
+import com.example.util.UnitFormatter
 import com.example.weather.ProactiveRouteWeatherAlert
 import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.model.CameraPosition
@@ -87,6 +101,7 @@ import com.google.maps.android.compose.Polyline
 import com.google.maps.android.compose.TileOverlay
 import com.google.maps.android.compose.rememberCameraPositionState
 import com.google.maps.android.compose.rememberUpdatedMarkerState
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -126,9 +141,24 @@ fun RoutePlannerScreen(
     onScanRouteWeatherNow: () -> Unit = {},
     onApplyWeatherSuggestedStop: (ProactiveRouteWeatherAlert) -> Unit = {},
     onApplyWeatherSuggestedDetour: (ProactiveRouteWeatherAlert) -> Unit = {},
-    onDismissProactiveWeatherAlert: () -> Unit = {}
+    onDismissProactiveWeatherAlert: () -> Unit = {},
+    hasLocationPermission: Boolean = false,
+    hasRealGpsFix: Boolean = false,
+    recentRouteSearches: List<String> = emptyList(),
+    onSuggestRoutes: suspend (String) -> List<PlaceSearchSuggestion> = { emptyList() },
+    onPlanRouteWithOrigin: ((originLabel: String, originLatLng: LatLng?, routeName: String, destinationLabel: String, destLatLng: LatLng?) -> Unit)? = null,
+    onOpenQuickSettings: (() -> Unit)? = null,
+    onOpenAiCopilot: (() -> Unit)? = null,
+    units: RiderUnits = RiderUnits()
 ) {
-    var destinationInput by remember { mutableStateOf("Snake Pass Summit, Peak District") }
+    var originInput by rememberSaveable { mutableStateOf("Your Location") }
+    var selectedOriginLatLng by remember { mutableStateOf<LatLng?>(null) }
+    var destinationInput by rememberSaveable { mutableStateOf("Snake Pass Summit, Peak District") }
+    var selectedDestinationLatLng by remember { mutableStateOf<LatLng?>(null) }
+    var focusedField by remember { mutableStateOf<String?>(null) }
+    var suggestions by remember { mutableStateOf<List<PlaceSearchSuggestion>>(emptyList()) }
+    var isSearchingSuggestions by remember { mutableStateOf(false) }
+
     var selectedSectionTab by rememberSaveable { mutableIntStateOf(0) } // 0 = Plan, 1 = AI Scenic, 2 = Weather
     var selectedRouteDetailTab by rememberSaveable { mutableIntStateOf(0) } // 0 = Elevation, 1 = Fuel, 2 = Weather
     val scope = rememberCoroutineScope()
@@ -142,9 +172,112 @@ fun RoutePlannerScreen(
         )
     }
 
+    fun triggerPlan(
+        routeName: String = destinationInput.ifBlank { originInput },
+        destLabel: String = destinationInput,
+        destCoords: LatLng? = selectedDestinationLatLng
+    ) {
+        if (destLabel.isBlank()) return
+        focusedField = null
+        if (onPlanRouteWithOrigin != null) {
+            onPlanRouteWithOrigin(
+                originInput.ifBlank { "Your Location" },
+                selectedOriginLatLng,
+                routeName,
+                destLabel,
+                destCoords
+            )
+        } else {
+            onPlanRoute(routeName, destLabel, destCoords)
+        }
+    }
+
+    LaunchedEffect(focusedField, originInput, destinationInput, recentRouteSearches, savedOfflineRoutes) {
+        val field = focusedField
+        if (field == null) {
+            suggestions = emptyList()
+            isSearchingSuggestions = false
+            return@LaunchedEffect
+        }
+        val query = (if (field == "origin") originInput else destinationInput).trim()
+        isSearchingSuggestions = true
+        delay(180)
+        val remote = runCatching { onSuggestRoutes(query) }.getOrDefault(emptyList())
+        val fallback = buildList {
+            if (field == "origin" && (query.isBlank() || "your location".contains(query.lowercase()))) {
+                add(
+                    PlaceSearchSuggestion(
+                        name = "Your Location",
+                        subtitle = "Live rider GPS fix",
+                        lat = myGpsFix.lat,
+                        lng = myGpsFix.lng,
+                        sourceTag = "GPS"
+                    )
+                )
+            }
+            recentRouteSearches
+                .filter { query.isBlank() || it.contains(query, ignoreCase = true) }
+                .take(3)
+                .forEach { recent ->
+                    add(
+                        PlaceSearchSuggestion(
+                            name = recent,
+                            subtitle = "Recent search",
+                            lat = myGpsFix.lat,
+                            lng = myGpsFix.lng,
+                            sourceTag = "Recent"
+                        )
+                    )
+                }
+            savedOfflineRoutes
+                .filter { query.isBlank() || it.name.contains(query, ignoreCase = true) || it.destinationLabel.contains(query, ignoreCase = true) }
+                .take(3)
+                .forEach { saved ->
+                    add(
+                        PlaceSearchSuggestion(
+                            name = saved.destinationLabel.ifBlank { saved.name },
+                            subtitle = "${saved.originLabel} -> ${saved.name}",
+                            lat = myGpsFix.lat,
+                            lng = myGpsFix.lng,
+                            sourceTag = "Past Route"
+                        )
+                    )
+                }
+            presets
+                .filter { (name, label, _) ->
+                    query.isBlank() || name.contains(query, ignoreCase = true) || label.contains(query, ignoreCase = true)
+                }
+                .forEach { (name, label, coords) ->
+                    add(
+                        PlaceSearchSuggestion(
+                            name = label,
+                            subtitle = name,
+                            lat = coords.latitude,
+                            lng = coords.longitude,
+                            isCuratedPass = true,
+                            sourceTag = "Pass"
+                        )
+                    )
+                }
+        }
+        val merged = (remote + fallback).distinctBy { it.name.trim().lowercase() }.take(6)
+        suggestions = merged
+        isSearchingSuggestions = false
+    }
+
     var isMapLoaded by remember { mutableStateOf(false) }
     val cameraPositionState = rememberCameraPositionState {
         position = CameraPosition.fromLatLngZoom(LatLng(myGpsFix.lat, myGpsFix.lng), 10.5f)
+    }
+
+    LaunchedEffect(isMapLoaded, hasRealGpsFix) {
+        if (isMapLoaded && hasRealGpsFix && plannedRoute == null) {
+            runCatching {
+                cameraPositionState.animate(
+                    CameraUpdateFactory.newLatLngZoom(LatLng(myGpsFix.lat, myGpsFix.lng), 12f)
+                )
+            }
+        }
     }
 
     LaunchedEffect(isMapLoaded, plannedRoute?.points) {
@@ -163,7 +296,7 @@ fun RoutePlannerScreen(
             .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
     ) {
-        // Compact Top Header + Offline Maps Shortcut + 3-Tab Switcher
+        // Compact Top Header + Offline Maps Shortcut + Settings + 3-Tab Switcher
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -179,19 +312,45 @@ fun RoutePlannerScreen(
                     text = "Routes",
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.weight(1f)
                 )
-                OutlinedButton(
-                    onClick = onOpenOfflineMaps,
-                    shape = RoundedCornerShape(14.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                    modifier = Modifier
-                        .height(48.dp)
-                        .testTag("route_open_offline_maps_button")
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Default.Layers, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Offline (${offlineMapAreas.size})")
+                    if (onOpenAiCopilot != null) {
+                        IconButton(
+                            onClick = onOpenAiCopilot,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("route_ai_copilot_button")
+                        ) {
+                            Icon(Icons.Default.AutoAwesome, contentDescription = "Ask Moto AI")
+                        }
+                    }
+                    if (onOpenQuickSettings != null) {
+                        IconButton(
+                            onClick = onOpenQuickSettings,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("route_quick_settings_button")
+                        ) {
+                            Icon(Icons.Default.Settings, contentDescription = "Rider Units and Display Settings")
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = onOpenOfflineMaps,
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("route_open_offline_maps_button")
+                    ) {
+                        Icon(Icons.Default.Layers, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Offline", maxLines = 1, softWrap = false)
+                    }
                 }
             }
 
@@ -210,9 +369,11 @@ fun RoutePlannerScreen(
                         selected = selectedSectionTab == idx,
                         onClick = { selectedSectionTab = idx },
                         shape = SegmentedButtonDefaults.itemShape(idx, tabs.size),
-                        modifier = Modifier.testTag(tag)
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag(tag)
                     ) {
-                        Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -225,61 +386,289 @@ fun RoutePlannerScreen(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    // Destination Search & Presets
+                    // Google Maps-Style Start + Destination Search & Live Suggestions
                     item {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                        Card(
+                            shape = RoundedCornerShape(20.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                OutlinedTextField(
-                                    value = destinationInput,
-                                    onValueChange = { destinationInput = it },
-                                    label = { Text("Destination or Mountain Pass") },
-                                    singleLine = true,
-                                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                                    shape = RoundedCornerShape(14.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("route_destination_input")
-                                )
-                                Button(
-                                    onClick = {
-                                        if (destinationInput.isNotBlank()) {
-                                            onPlanRoute(destinationInput, destinationInput, null)
-                                        }
-                                    },
-                                    enabled = !isPlanning && !isEffectiveOffline,
-                                    modifier = Modifier
-                                        .height(56.dp)
-                                        .testTag("plan_route_button"),
-                                    shape = RoundedCornerShape(14.dp)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    if (isPlanning) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(20.dp),
-                                            strokeWidth = 2.dp,
-                                            color = MaterialTheme.colorScheme.onPrimary
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        OutlinedTextField(
+                                            value = originInput,
+                                            onValueChange = {
+                                                originInput = it
+                                                selectedOriginLatLng = null
+                                                focusedField = "origin"
+                                            },
+                                            label = { Text("Starting point") },
+                                            placeholder = { Text("Your Location") },
+                                            singleLine = true,
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = Icons.Default.MyLocation,
+                                                    contentDescription = "Starting point",
+                                                    tint = MaterialTheme.colorScheme.secondary,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            },
+                                            trailingIcon = {
+                                                if (!originInput.equals("Your Location", ignoreCase = true)) {
+                                                    IconButton(
+                                                        onClick = {
+                                                            originInput = "Your Location"
+                                                            selectedOriginLatLng = null
+                                                            focusedField = null
+                                                        },
+                                                        modifier = Modifier.testTag("route_use_my_location_button")
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Clear,
+                                                            contentDescription = "Reset to Your Location",
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                    }
+                                                }
+                                            },
+                                            shape = RoundedCornerShape(14.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .onFocusChanged { if (it.isFocused) focusedField = "origin" }
+                                                .testTag("route_origin_input")
                                         )
-                                    } else {
-                                        Icon(Icons.Default.Route, contentDescription = "Plan route")
+
+                                        OutlinedTextField(
+                                            value = destinationInput,
+                                            onValueChange = {
+                                                destinationInput = it
+                                                selectedDestinationLatLng = null
+                                                focusedField = "destination"
+                                            },
+                                            label = { Text("Destination or Mountain Pass") },
+                                            singleLine = true,
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = Icons.Default.Place,
+                                                    contentDescription = "Destination",
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            },
+                                            trailingIcon = {
+                                                if (destinationInput.isNotBlank()) {
+                                                    IconButton(
+                                                        onClick = {
+                                                            destinationInput = ""
+                                                            selectedDestinationLatLng = null
+                                                            focusedField = "destination"
+                                                        }
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Clear,
+                                                            contentDescription = "Clear destination",
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                    }
+                                                }
+                                            },
+                                            shape = RoundedCornerShape(14.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .onFocusChanged { if (it.isFocused) focusedField = "destination" }
+                                                .testTag("route_destination_input")
+                                        )
+                                    }
+
+                                    IconButton(
+                                        onClick = {
+                                            val oldOrigin = originInput
+                                            val oldOriginCoord = selectedOriginLatLng
+                                            originInput = destinationInput.ifBlank { "Your Location" }
+                                            selectedOriginLatLng = selectedDestinationLatLng
+                                            destinationInput = oldOrigin
+                                            selectedDestinationLatLng = oldOriginCoord
+                                            focusedField = null
+                                        },
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .testTag("route_swap_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.SwapVert,
+                                            contentDescription = "Swap start and destination"
+                                        )
+                                    }
+                                }
+
+                                if (focusedField != null && (suggestions.isNotEmpty() || isSearchingSuggestions)) {
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        if (isSearchingSuggestions && suggestions.isEmpty()) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                modifier = Modifier.padding(vertical = 6.dp)
+                                            ) {
+                                                CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                                                Text(
+                                                    text = "Finding matching places & recent routes...",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                        suggestions.forEachIndexed { idx, item ->
+                                            Surface(
+                                                onClick = {
+                                                    val coords = LatLng(item.lat, item.lng)
+                                                    if (focusedField == "origin") {
+                                                        originInput = item.name
+                                                        selectedOriginLatLng = if (item.sourceTag == "GPS") null else coords
+                                                        focusedField = null
+                                                    } else {
+                                                        destinationInput = item.name
+                                                        selectedDestinationLatLng = coords
+                                                        focusedField = null
+                                                        triggerPlan(
+                                                            routeName = item.name,
+                                                            destLabel = item.name,
+                                                            destCoords = coords
+                                                        )
+                                                    }
+                                                },
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .defaultMinSize(minHeight = 48.dp)
+                                                    .testTag("route_suggestion_$idx")
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = when (item.sourceTag) {
+                                                            "Recent", "Past Route", "Past Ride" -> Icons.Default.History
+                                                            "GPS" -> Icons.Default.MyLocation
+                                                            else -> Icons.Default.Place
+                                                        },
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(
+                                                            text = item.name,
+                                                            style = MaterialTheme.typography.bodyMedium,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                        Text(
+                                                            text = item.subtitle,
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+                                                    if (item.sourceTag.isNotBlank()) {
+                                                        Surface(
+                                                            shape = RoundedCornerShape(8.dp),
+                                                            color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f)
+                                                        ) {
+                                                            Text(
+                                                                text = item.sourceTag,
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = MaterialTheme.colorScheme.secondary,
+                                                                maxLines = 1,
+                                                                softWrap = false,
+                                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Button(
+                                        onClick = { triggerPlan() },
+                                        enabled = !isPlanning && !isEffectiveOffline && destinationInput.isNotBlank(),
+                                        shape = RoundedCornerShape(14.dp),
+                                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .testTag("plan_route_button")
+                                    ) {
+                                        if (isPlanning) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(18.dp),
+                                                strokeWidth = 2.dp,
+                                                color = MaterialTheme.colorScheme.onPrimary
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text("Routing...", maxLines = 1, softWrap = false)
+                                        } else {
+                                            Icon(Icons.Default.Route, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("Plan Route", maxLines = 1, softWrap = false)
+                                        }
+                                    }
+                                    if (!originInput.equals("Your Location", ignoreCase = true)) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                originInput = "Your Location"
+                                                selectedOriginLatLng = null
+                                            },
+                                            shape = RoundedCornerShape(14.dp),
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                                        ) {
+                                            Icon(Icons.Default.MyLocation, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("GPS", maxLines = 1, softWrap = false)
+                                        }
                                     }
                                 }
                             }
+                        }
 
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(presets) { (name, label, coords) ->
-                                    FilterChip(
-                                        selected = plannedRoute?.routeName == name,
-                                        onClick = {
-                                            destinationInput = label
-                                            onPlanRoute(name, label, coords)
-                                        },
-                                        enabled = !isPlanning,
-                                        label = { Text(name) }
-                                    )
-                                }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(presets) { (name, label, coords) ->
+                                FilterChip(
+                                    selected = plannedRoute?.routeName == name,
+                                    onClick = {
+                                        destinationInput = label
+                                        selectedDestinationLatLng = coords
+                                        triggerPlan(name, label, coords)
+                                    },
+                                    enabled = !isPlanning,
+                                    label = { Text(name, maxLines = 1, softWrap = false) }
+                                )
                             }
                         }
                     }
@@ -298,10 +687,12 @@ fun RoutePlannerScreen(
                                     .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(20.dp)),
                                 cameraPositionState = cameraPositionState,
                                 properties = MapProperties(
+                                    isMyLocationEnabled = hasLocationPermission,
                                     isTrafficEnabled = !isEffectiveOffline,
                                     mapType = if (isDarkHud) MapType.NORMAL else MapType.TERRAIN
                                 ),
                                 uiSettings = MapUiSettings(
+                                    myLocationButtonEnabled = hasLocationPermission,
                                     zoomControlsEnabled = false,
                                     mapToolbarEnabled = false
                                 ),
@@ -377,12 +768,8 @@ fun RoutePlannerScreen(
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                             Text(
-                                                text = String.format(
-                                                    "%.1f km • %d min%s",
-                                                    plannedRoute.distanceKm,
-                                                    plannedRoute.durationMin,
-                                                    if (plannedRoute.trafficDelayMin > 0) " (+${plannedRoute.trafficDelayMin}m)" else " • Clear"
-                                                ),
+                                                text = "${UnitFormatter.formatDistanceKm(plannedRoute.distanceKm, units.distanceUnit)} • ${plannedRoute.durationMin} min" +
+                                                    if (plannedRoute.trafficDelayMin > 0) " (+${plannedRoute.trafficDelayMin}m)" else " • Clear",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.secondary
                                             )
@@ -411,32 +798,39 @@ fun RoutePlannerScreen(
                                     Button(
                                         onClick = onOpenRiderHud,
                                         shape = RoundedCornerShape(14.dp),
+                                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .height(48.dp)
+                                            .defaultMinSize(minHeight = 48.dp)
                                             .testTag("route_planner_open_hud_button")
                                     ) {
                                         Icon(Icons.Default.Navigation, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Spacer(modifier = Modifier.width(8.dp))
-                                        Text("Launch Bike-Mount Rider HUD", fontWeight = FontWeight.Bold)
+                                        Text("Launch Bike-Mount Rider HUD", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
 
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        FilterChip(
-                                            selected = selectedRouteDetailTab == 0,
-                                            onClick = { selectedRouteDetailTab = 0 },
-                                            label = { Text("Elevation") }
-                                        )
-                                        FilterChip(
-                                            selected = selectedRouteDetailTab == 1,
-                                            onClick = { selectedRouteDetailTab = 1 },
-                                            label = { Text("Fuel (${plannedRoute.fuelStations.size})") }
-                                        )
-                                        FilterChip(
-                                            selected = selectedRouteDetailTab == 2,
-                                            onClick = { selectedRouteDetailTab = 2 },
-                                            label = { Text("Weather (${plannedRoute.weatherWarnings.size})") }
-                                        )
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        item {
+                                            FilterChip(
+                                                selected = selectedRouteDetailTab == 0,
+                                                onClick = { selectedRouteDetailTab = 0 },
+                                                label = { Text("Elevation", maxLines = 1, softWrap = false) }
+                                            )
+                                        }
+                                        item {
+                                            FilterChip(
+                                                selected = selectedRouteDetailTab == 1,
+                                                onClick = { selectedRouteDetailTab = 1 },
+                                                label = { Text("Fuel", maxLines = 1, softWrap = false) }
+                                            )
+                                        }
+                                        item {
+                                            FilterChip(
+                                                selected = selectedRouteDetailTab == 2,
+                                                onClick = { selectedRouteDetailTab = 2 },
+                                                label = { Text("Weather", maxLines = 1, softWrap = false) }
+                                            )
+                                        }
                                     }
 
                                     when (selectedRouteDetailTab) {
@@ -477,7 +871,7 @@ fun RoutePlannerScreen(
                                                             Text(station.address, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                         }
                                                         Text(
-                                                            text = String.format("+%.1f km", station.distanceAlongKm),
+                                                            text = "+${UnitFormatter.formatDistanceKm(station.distanceAlongKm, units.distanceUnit)}",
                                                             style = MaterialTheme.typography.labelSmall,
                                                             color = MaterialTheme.colorScheme.secondary
                                                         )
@@ -488,6 +882,7 @@ fun RoutePlannerScreen(
 
                                         2 -> RouteWeatherCheckpointList(
                                             warnings = plannedRoute.weatherWarnings,
+                                            units = units,
                                             onBroadcastWeatherAlert = onBroadcastWeatherAlert
                                         )
                                     }
@@ -518,7 +913,7 @@ fun RoutePlannerScreen(
 
                     if (savedOfflineRoutes.isNotEmpty()) {
                         item {
-                            Text("Saved Offline Routes (${savedOfflineRoutes.size})", style = MaterialTheme.typography.titleMedium)
+                            Text("Saved Offline Routes", style = MaterialTheme.typography.titleMedium)
                         }
                         items(savedOfflineRoutes, key = { it.routeId }) { saved ->
                             Surface(
@@ -533,16 +928,19 @@ fun RoutePlannerScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
+                                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                                         Text(saved.name, style = MaterialTheme.typography.titleSmall)
                                         Text(
-                                            String.format("%.1f km • %d min", saved.distanceKm, saved.durationMin),
+                                            "${UnitFormatter.formatDistanceKm(saved.distanceKm, units.distanceUnit)} • ${saved.durationMin} min",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.secondary
                                         )
                                     }
-                                    OutlinedButton(onClick = { onLoadOfflineRoute(saved) }) {
-                                        Text("Load")
+                                    OutlinedButton(
+                                        onClick = { onLoadOfflineRoute(saved) },
+                                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                                    ) {
+                                        Text("Load", maxLines = 1, softWrap = false)
                                     }
                                 }
                             }
@@ -567,10 +965,12 @@ fun RoutePlannerScreen(
                             onCancelSuggestRoutes = onCancelScenicRoutes,
                             onApplyRecommendedRoute = { rec ->
                                 destinationInput = rec.destinationLabel
-                                onPlanRoute(
+                                val destCoord = LatLng(rec.destinationLat, rec.destinationLng)
+                                selectedDestinationLatLng = destCoord
+                                triggerPlan(
                                     rec.routeName,
                                     rec.destinationLabel,
-                                    LatLng(rec.destinationLat, rec.destinationLng)
+                                    destCoord
                                 )
                                 selectedSectionTab = 0
                             }
@@ -615,6 +1015,7 @@ fun RoutePlannerScreen(
                                 Text("Route Corridor Radar", style = MaterialTheme.typography.titleMedium)
                                 RouteWeatherCheckpointList(
                                     warnings = plannedRoute.weatherWarnings,
+                                    units = units,
                                     onBroadcastWeatherAlert = onBroadcastWeatherAlert
                                 )
                             }
@@ -629,6 +1030,7 @@ fun RoutePlannerScreen(
 @Composable
 private fun RouteWeatherCheckpointList(
     warnings: List<com.example.data.remote.RouteWeatherWarning>,
+    units: RiderUnits = RiderUnits(),
     onBroadcastWeatherAlert: (String) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -638,6 +1040,11 @@ private fun RouteWeatherCheckpointList(
                 "WARNING" -> MaterialTheme.colorScheme.error
                 "ADVISORY" -> MaterialTheme.colorScheme.primary
                 else -> MaterialTheme.colorScheme.secondary
+            }
+            val windUnitLabel = if (units.speedUnit == SpeedUnit.MPH) {
+                "${UnitFormatter.convertSpeedKmh(wx.windKmh, SpeedUnit.MPH)} mph (gusts ${UnitFormatter.convertSpeedKmh(wx.gustKmh, SpeedUnit.MPH)})"
+            } else {
+                "${wx.windKmh.toInt()} km/h (gusts ${wx.gustKmh.toInt()})"
             }
             Surface(
                 shape = RoundedCornerShape(14.dp),
@@ -662,7 +1069,7 @@ private fun RouteWeatherCheckpointList(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "${wx.locationLabel} • ${wx.tempCelsius.toInt()}°C",
+                            text = "${wx.locationLabel} • ${UnitFormatter.formatTemperature(wx.tempCelsius, units.temperatureUnit)}",
                             style = MaterialTheme.typography.titleSmall
                         )
                         Text(
@@ -671,7 +1078,7 @@ private fun RouteWeatherCheckpointList(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = "Wind ${wx.windKmh.toInt()} km/h (gusts ${wx.gustKmh.toInt()}) • Rain ${wx.rainProbPercent}%",
+                            text = "Wind $windUnitLabel • Rain ${wx.rainProbPercent}%",
                             style = MaterialTheme.typography.labelSmall,
                             color = accent
                         )

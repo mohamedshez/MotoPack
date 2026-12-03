@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -73,6 +74,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.audio.PttPlaybackUiState
@@ -88,6 +90,11 @@ import com.example.mesh.MotoPackMeshVpnService
 import com.example.mesh.P2pMeshUiState
 import com.example.ui.theme.HudThemeMode
 import com.example.ui.theme.TelemetryMonoFontFamily
+import com.example.util.DistanceUnit
+import com.example.util.RiderUnits
+import com.example.util.SpeedUnit
+import com.example.util.TemperatureUnit
+import com.example.util.UnitFormatter
 
 @Composable
 fun PackHubScreen(
@@ -132,7 +139,12 @@ fun PackHubScreen(
     onUploadGalleryPhoto: (Uri, String, String) -> Unit = { _, _, _ -> },
     onDeleteGalleryPhoto: (PackGalleryPhoto) -> Unit = {},
     onOpenChallengesAndReports: () -> Unit = {},
-    onSignOut: () -> Unit
+    onSignOut: () -> Unit,
+    onSetLargeFontMode: (Boolean) -> Unit = {},
+    onSetSpeedUnit: (SpeedUnit) -> Unit = {},
+    onSetDistanceUnit: (DistanceUnit) -> Unit = {},
+    onSetTemperatureUnit: (TemperatureUnit) -> Unit = {},
+    units: RiderUnits = RiderUnits()
 ) {
     var selectedPackTab by rememberSaveable { mutableIntStateOf(0) }
     var showCreateDialog by remember { mutableStateOf(false) }
@@ -208,27 +220,29 @@ fun PackHubScreen(
             ) {
                 Button(
                     onClick = { showCreateDialog = true },
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp)
+                        .defaultMinSize(minHeight = 48.dp)
                         .testTag("create_pack_button"),
                     shape = RoundedCornerShape(14.dp)
                 ) {
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("New Pack")
+                    Text("New Pack", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 }
                 OutlinedButton(
                     onClick = { showJoinDialog = true },
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp)
+                        .defaultMinSize(minHeight = 48.dp)
                         .testTag("join_pack_button"),
                     shape = RoundedCornerShape(14.dp)
                 ) {
                     Icon(Icons.Default.GroupAdd, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Join Code")
+                    Text("Join Code", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 }
             }
 
@@ -249,25 +263,31 @@ fun PackHubScreen(
                     selected = selectedPackTab == 0,
                     onClick = { selectedPackTab = 0 },
                     shape = SegmentedButtonDefaults.itemShape(0, 3),
-                    modifier = Modifier.testTag("pack_tab_comms")
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("pack_tab_comms")
                 ) {
-                    Text("Comms", maxLines = 1)
+                    Text("Comms", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 }
                 SegmentedButton(
                     selected = selectedPackTab == 1,
                     onClick = { selectedPackTab = 1 },
                     shape = SegmentedButtonDefaults.itemShape(1, 3),
-                    modifier = Modifier.testTag("pack_tab_crew")
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("pack_tab_crew")
                 ) {
-                    Text("Crew (${riders.size})", maxLines = 1)
+                    Text("Crew", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 }
                 SegmentedButton(
                     selected = selectedPackTab == 2,
                     onClick = { selectedPackTab = 2 },
                     shape = SegmentedButtonDefaults.itemShape(2, 3),
-                    modifier = Modifier.testTag("pack_tab_settings")
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("pack_tab_settings")
                 ) {
-                    Text("Mesh & HUD", maxLines = 1)
+                    Text("Mesh & HUD", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -513,7 +533,10 @@ fun PackHubScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f).padding(end = 8.dp)
+                            ) {
                                 Icon(
                                     imageVector = Icons.Default.PhotoLibrary,
                                     contentDescription = null,
@@ -521,7 +544,12 @@ fun PackHubScreen(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Pack Ride Gallery (${packPhotos.size})", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    text = "Pack Ride Gallery",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                             TextButton(
                                 onClick = {
@@ -529,11 +557,13 @@ fun PackHubScreen(
                                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                     )
                                 },
-                                modifier = Modifier.testTag("pack_hub_add_photo_button")
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("pack_hub_add_photo_button")
                             ) {
                                 Icon(Icons.Default.AddAPhoto, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Add Photo")
+                                Text("Add Photo", maxLines = 1, softWrap = false)
                             }
                         }
 
@@ -561,7 +591,7 @@ fun PackHubScreen(
 
             // Pack Riders Roster
             item {
-                Text("Pack Riders (${riders.size})", style = MaterialTheme.typography.titleMedium)
+                Text("Pack Riders", style = MaterialTheme.typography.titleMedium)
             }
             items(riders, key = { it.userId }) { rider ->
                 Surface(
@@ -581,7 +611,7 @@ fun PackHubScreen(
                                 style = MaterialTheme.typography.titleSmall
                             )
                             Text(
-                                text = "${rider.bikeModel} • ${rider.batteryPercent}% batt • ${String.format("%.1f km", rider.distanceFromMeKm)}",
+                                text = "${rider.bikeModel} • ${rider.batteryPercent}% batt • ${UnitFormatter.formatDistanceKm(rider.distanceFromMeKm, units.distanceUnit)}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -600,6 +630,18 @@ fun PackHubScreen(
             }
                 }
             } else {
+                // Rider Units, Accessibility & Display Settings
+                item {
+                    RiderUnitsAndDisplayCard(
+                        settings = settings,
+                        onSetLargeFontMode = onSetLargeFontMode,
+                        onSetSpeedUnit = onSetSpeedUnit,
+                        onSetDistanceUnit = onSetDistanceUnit,
+                        onSetTemperatureUnit = onSetTemperatureUnit,
+                        onSetHudThemeMode = onSetHudMode
+                    )
+                }
+
                 // HUD, Battery & Offline Controls
                 item {
             Card(
@@ -883,7 +925,7 @@ fun PackHubScreen(
                         ) {
                             Text("Convoy Separation Alert", style = MaterialTheme.typography.titleSmall)
                             Text(
-                                String.format("%.1f km", settings.separationAlertKm),
+                                UnitFormatter.formatDistanceKm(settings.separationAlertKm, units.distanceUnit),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary
                             )

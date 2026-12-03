@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -37,10 +38,12 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
@@ -69,9 +72,11 @@ import com.example.data.model.BikerLocation
 import com.example.data.model.PassportStamp
 import com.example.location.LiveGpsFix
 import com.example.ui.theme.TelemetryMonoFontFamily
+import com.example.util.RiderUnits
+import com.example.util.UnitFormatter
 import com.google.android.gms.maps.model.LatLng
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun EventsAndPassportScreen(
     currentUserId: String,
@@ -93,7 +98,9 @@ fun EventsAndPassportScreen(
         locationId: String
     ) -> Unit,
     onToggleRsvp: (BikerEvent) -> Unit,
-    onRouteToDestination: (routeName: String, destinationLabel: String, coords: LatLng) -> Unit
+    onRouteToDestination: (routeName: String, destinationLabel: String, coords: LatLng) -> Unit,
+    onUnstampLocation: (BikerLocation) -> Unit = {},
+    units: RiderUnits = RiderUnits()
 ) {
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var selectedFilter by rememberSaveable { mutableStateOf("ALL") }
@@ -102,6 +109,9 @@ fun EventsAndPassportScreen(
 
     val stampedLocationIds = remember(passportStamps) {
         passportStamps.map { it.locationId }.toSet()
+    }
+    val stampsByLocationId = remember(passportStamps) {
+        passportStamps.associateBy { it.locationId }
     }
     val rankInfo = remember(passportStamps.size) {
         BikerBrewCatalog.computePassportRank(passportStamps.size)
@@ -141,31 +151,41 @@ fun EventsAndPassportScreen(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Events & Brew",
                         style = MaterialTheme.typography.headlineMedium,
-                        color = MaterialTheme.colorScheme.onBackground
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "${filteredEvents.size} events • ${stampedLocationIds.size}/${BikerBrewCatalog.passportStops.size} passport stamps",
+                        text = "${stampedLocationIds.size}/${BikerBrewCatalog.passportStops.size} passport stamps",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.secondary
+                        color = MaterialTheme.colorScheme.secondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 Button(
                     onClick = { showCreateEventDialog = true },
                     shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                     modifier = Modifier
-                        .height(48.dp)
+                        .defaultMinSize(minHeight = 48.dp)
                         .testTag("create_biker_event_button")
                 ) {
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Host Event")
+                    Text(
+                        text = "Host Event",
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
 
@@ -174,17 +194,21 @@ fun EventsAndPassportScreen(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
                     shape = SegmentedButtonDefaults.itemShape(0, 2),
-                    modifier = Modifier.testTag("events_tab_events")
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("events_tab_events")
                 ) {
-                    Text("Events (${filteredEvents.size})", maxLines = 1)
+                    Text("Events", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 }
                 SegmentedButton(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
                     shape = SegmentedButtonDefaults.itemShape(1, 2),
-                    modifier = Modifier.testTag("events_tab_passport")
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("events_tab_passport")
                 ) {
-                    Text("Brew Passport", maxLines = 1)
+                    Text("Brew Passport", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -370,7 +394,7 @@ fun EventsAndPassportScreen(
                             )
                         }
                         Text(
-                            text = String.format("%.1f km", distKm),
+                            text = UnitFormatter.formatDistanceKm(distKm, units.distanceUnit),
                             style = MaterialTheme.typography.labelSmall,
                             fontFamily = TelemetryMonoFontFamily,
                             color = MaterialTheme.colorScheme.secondary
@@ -416,30 +440,40 @@ fun EventsAndPassportScreen(
                         }
                     }
 
+                    val canStamp = BikerBrewCatalog.canStampAtDistanceKm(distKm)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         OutlinedButton(
                             onClick = {
                                 onRouteToDestination(loc.name, loc.name, LatLng(loc.lat, loc.lng))
                             },
                             shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(48.dp)
+                                .defaultMinSize(minHeight = 48.dp)
                                 .testTag("route_location_${loc.id}")
                         ) {
                             Icon(Icons.Default.Directions, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Route")
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Route",
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                         Button(
                             onClick = { checkInTarget = loc },
+                            enabled = isStamped || canStamp,
                             shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(48.dp)
+                                .defaultMinSize(minHeight = 48.dp)
                                 .testTag("checkin_location_${loc.id}")
                         ) {
                             Icon(
@@ -447,9 +481,25 @@ fun EventsAndPassportScreen(
                                 contentDescription = null,
                                 modifier = Modifier.size(16.dp)
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(if (isStamped) "Stamped" else "Stamp")
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = when {
+                                    isStamped -> "Stamped"
+                                    canStamp -> "Stamp"
+                                    else -> "Too Far"
+                                },
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
+                    }
+                    if (!isStamped && !canStamp) {
+                        Text(
+                            text = "Within 0.50 km to stamp (0.25 km for exact GPS verification)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
@@ -572,7 +622,7 @@ fun EventsAndPassportScreen(
                             }
                         }
                         Text(
-                            text = "${event.attendeeUids.size} Going • ${String.format("%.0f km", distKm)}",
+                            text = "${event.attendeeUids.size} Going • ${UnitFormatter.formatDistanceKm(distKm, units.distanceUnit)}",
                             style = MaterialTheme.typography.labelSmall,
                             fontFamily = TelemetryMonoFontFamily,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -623,14 +673,16 @@ fun EventsAndPassportScreen(
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Button(
                             onClick = { onToggleRsvp(event) },
                             shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(48.dp)
+                                .defaultMinSize(minHeight = 48.dp)
                                 .testTag("rsvp_event_${event.id}")
                         ) {
                             Icon(
@@ -639,21 +691,32 @@ fun EventsAndPassportScreen(
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (isGoing) "Going" else "Join Event")
+                            Text(
+                                text = if (isGoing) "Going" else "Join Event",
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                         OutlinedButton(
                             onClick = {
                                 onRouteToDestination(event.title, event.locationName, LatLng(event.lat, event.lng))
                             },
                             shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(48.dp)
+                                .defaultMinSize(minHeight = 48.dp)
                                 .testTag("event_route_${event.id}")
                         ) {
                             Icon(Icons.Default.LocationOn, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Route Here")
+                            Text(
+                                text = "Route Here",
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
@@ -664,49 +727,118 @@ fun EventsAndPassportScreen(
     }
 
     checkInTarget?.let { stop ->
-        var brewNote by remember { mutableStateOf("Ordered ${stop.brewSpecialty}") }
+        val existingStamp = stampsByLocationId[stop.id]
+        val isAlreadyStamped = existingStamp != null
+        var brewNote by remember(stop.id, existingStamp) {
+            mutableStateOf(existingStamp?.brewNote?.takeIf { it.isNotBlank() } ?: "Ordered ${stop.brewSpecialty}")
+        }
         val distKm = BikerBrewCatalog.distanceKmTo(myGpsFix.lat, myGpsFix.lng, stop.lat, stop.lng)
-        val withinGpsRange = distKm <= BikerBrewCatalog.CHECK_IN_RADIUS_KM
-        AlertDialog(
+        val canStamp = BikerBrewCatalog.canStampAtDistanceKm(distKm)
+        val isExactVerified = BikerBrewCatalog.isExactVerificationRangeKm(distKm)
+        ModalBottomSheet(
             onDismissRequest = { checkInTarget = null },
-            title = { Text("Stamp ${stop.passportStampCode} • ${stop.name}") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = if (withinGpsRange) {
-                            "GPS Verified! You are within ${String.format("%.2f", distKm)} km of this Biker & Brew stop."
-                        } else {
-                            "Distance to stop: ${String.format("%.1f", distKm)} km. Check-in will record your visit note to your Passport."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (withinGpsRange) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    OutlinedTextField(
-                        value = brewNote,
-                        onValueChange = { brewNote = it },
-                        label = { Text("Brew & Ride Note") },
-                        singleLine = false,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        onStampLocation(stop, brewNote)
-                        checkInTarget = null
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = if (isAlreadyStamped) {
+                        "Stamped ${stop.passportStampCode} • ${stop.name}"
+                    } else {
+                        "Stamp ${stop.passportStampCode} • ${stop.name}"
                     },
-                    modifier = Modifier.testTag("confirm_stamp_passport_button")
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = when {
+                        isAlreadyStamped && isExactVerified ->
+                            "Passport already stamped (${UnitFormatter.formatDistanceKm(distKm, units.distanceUnit)} away • Exact GPS verified). Update your note or remove the stamp."
+                        isAlreadyStamped ->
+                            "Passport already stamped (${UnitFormatter.formatDistanceKm(distKm, units.distanceUnit)} away). Update your note or remove the stamp."
+                        isExactVerified ->
+                            "Exact GPS Verified! You are within 0.25 km (${String.format("%.2f", distKm)} km) of this Biker & Brew stop."
+                        canStamp ->
+                            "In check-in range (${String.format("%.2f", distKm)} km ≤ 0.50 km). Move within 0.25 km for exact GPS verification."
+                        else ->
+                            "Too far to stamp (${UnitFormatter.formatDistanceKm(distKm, units.distanceUnit)}). Button unlocks within 0.50 km (0.25 km exact GPS verification)."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (isExactVerified || canStamp) {
+                        MaterialTheme.colorScheme.secondary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                )
+                OutlinedTextField(
+                    value = brewNote,
+                    onValueChange = { brewNote = it },
+                    label = { Text("Brew & Ride Note") },
+                    singleLine = false,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Stamp Passport")
+                    if (isAlreadyStamped) {
+                        OutlinedButton(
+                            onClick = {
+                                onUnstampLocation(stop)
+                                checkInTarget = null
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("confirm_unstamp_passport_button")
+                        ) {
+                            Text(
+                                text = "Unstamp",
+                                color = MaterialTheme.colorScheme.error,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    Button(
+                        onClick = {
+                            onStampLocation(stop, brewNote)
+                            checkInTarget = null
+                        },
+                        enabled = isAlreadyStamped || canStamp,
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("confirm_stamp_passport_button")
+                    ) {
+                        Text(
+                            text = if (isAlreadyStamped) "Update Stamp" else "Stamp Passport",
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { checkInTarget = null }) {
-                    Text("Cancel")
+                TextButton(
+                    onClick = { checkInTarget = null },
+                    modifier = Modifier
+                        .align(Alignment.End)
+                        .defaultMinSize(minHeight = 48.dp)
+                ) {
+                    Text("Close")
                 }
             }
-        )
+        }
     }
 
     if (showCreateEventDialog) {

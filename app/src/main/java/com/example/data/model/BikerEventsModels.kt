@@ -71,7 +71,13 @@ data class PassportRankInfo(
 
 object BikerBrewCatalog {
     const val PASSPORT_SEASON_TITLE = "2026 Biker & Brew Passport"
-    const val CHECK_IN_RADIUS_KM = 2.5
+    const val VERIFIED_CHECK_IN_RADIUS_KM = 0.25
+    const val CHECK_IN_RADIUS_KM = 0.50
+
+    fun canStampAtDistanceKm(distanceKm: Double): Boolean = distanceKm <= CHECK_IN_RADIUS_KM
+
+    fun isExactVerificationRangeKm(distanceKm: Double): Boolean =
+        distanceKm <= VERIFIED_CHECK_IN_RADIUS_KM
 
     val curatedLocations: List<BikerLocation> = listOf(
         BikerLocation(

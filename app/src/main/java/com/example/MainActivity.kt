@@ -1,7 +1,9 @@
 package com.example
 
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -16,9 +18,22 @@ class MainActivity : ComponentActivity() {
     super.onCreate(savedInstanceState)
     configureAppCheck(this, intent)
     dispatchWeatherNotificationIntent(intent)
+    configureDisplayCompatibility()
     enableEdgeToEdge()
     setContent {
       MotoPackRoot()
+    }
+  }
+
+  private fun configureDisplayCompatibility() {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+      val attrs = window.attributes
+      attrs.layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+      } else {
+        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+      }
+      window.attributes = attrs
     }
   }
 

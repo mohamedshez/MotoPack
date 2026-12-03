@@ -53,6 +53,7 @@ import com.example.data.remote.ElevationSample
 import com.example.data.remote.FuelStationStop
 import com.example.data.remote.MotoRouteAndWeatherRepository
 import com.example.data.remote.OpenWeatherRepository
+import com.example.data.remote.PlaceSearchSuggestion
 import com.example.data.remote.RiderLiveWeatherAlert
 import com.example.data.remote.RouteNavigationStep
 import com.example.data.remote.RouteWeatherWarning
@@ -72,6 +73,9 @@ import com.example.mesh.P2pMeshUiState
 import com.example.mesh.PackP2pMeshManager
 import com.example.ui.screens.buildEstimatedTripElevationSamples
 import com.example.ui.theme.HudThemeMode
+import com.example.util.DistanceUnit
+import com.example.util.SpeedUnit
+import com.example.util.TemperatureUnit
 import com.example.weather.ProactiveRouteWeatherAlert
 import com.example.weather.ProactiveRouteWeatherEngine
 import com.example.weather.RouteWeatherActionBus
@@ -180,6 +184,9 @@ class MotoPackViewModel(
 
     val settings: StateFlow<RiderSettings> = preferences.settingsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), RiderSettings())
+
+    val recentRouteSearches: StateFlow<List<String>> = preferences.recentRouteSearchesFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
     val batteryState: StateFlow<DeviceBatteryState> = telemetryMonitor.observeBatteryState()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), DeviceBatteryState())
@@ -1374,16 +1381,61 @@ class MotoPackViewModel(
         viewModelScope.launch { preferences.setPttAutoPlay(enabled) }
     }
 
-    fun planRoute(routeName: String, destinationLabel: String, destinationLatLng: LatLng? = null) {
+    suspend fun searchRouteSuggestions(query: String): List<PlaceSearchSuggestion> {
+        val fix = _myGpsFix.value
+        val savedPast = savedOfflineRoutes.value.map { saved ->
+            PlaceSearchSuggestion(
+                name = saved.destinationLabel.ifBlank { saved.name },
+                subtitle = "${saved.originLabel} -> ${saved.name}",
+                lat = fix.lat,
+                lng = fix.lng,
+                sourceTag = "Past Route"
+            )
+        }
+        val tripPast = userTrips.value.map { trip ->
+            PlaceSearchSuggestion(
+                name = trip.title,
+                subtitle = String.format(java.util.Locale.US, "Past ride • %.0f km", trip.distanceKm),
+                lat = trip.endLat,
+                lng = trip.endLng,
+                sourceTag = "Past Route"
+            )
+        }
+        return routeRepository.suggestRoutePlaces(
+            query = query,
+            biasCenter = LatLng(fix.lat, fix.lng),
+            recentQueries = recentRouteSearches.value,
+            pastRoutes = savedPast + tripPast,
+            context = appContext
+        )
+    }
+
+    fun planRoute(
+        routeName: String,
+        destinationLabel: String,
+        destinationLatLng: LatLng? = null,
+        originLabel: String = "Your Location",
+        originLatLng: LatLng? = null
+    ) {
         viewModelScope.launch {
             _isPlanningRoute.value = true
             val my = _myGpsFix.value
+            val useCustomOrigin = originLabel.isNotBlank() &&
+                !originLabel.equals("Your Location", ignoreCase = true)
+            val resolvedOrigin = originLatLng ?: LatLng(my.lat, my.lng)
             val computed = routeRepository.planMotorcycleRoute(
                 routeName = routeName,
-                origin = LatLng(my.lat, my.lng),
+                origin = resolvedOrigin,
                 destinationLabel = destinationLabel,
-                destinationLatLng = destinationLatLng
+                destinationLatLng = destinationLatLng,
+                originLabel = originLabel.ifBlank { "Your Location" },
+                originAddressOrNull = if (useCustomOrigin && originLatLng == null) originLabel else null,
+                context = appContext
             )
+            preferences.recordRecentRouteSearch(destinationLabel)
+            if (useCustomOrigin) {
+                preferences.recordRecentRouteSearch(originLabel)
+            }
             _plannedRoute.value = computed
             _hudStepOverrideIndex.value = null
             activePack.value?.let { pack ->
@@ -1645,6 +1697,22 @@ class MotoPackViewModel(
 
     fun setSmartBatterySaverEnabled(enabled: Boolean) {
         viewModelScope.launch { preferences.setSmartBatterySaverEnabled(enabled) }
+    }
+
+    fun setLargeFontMode(enabled: Boolean) {
+        viewModelScope.launch { preferences.setLargeFontMode(enabled) }
+    }
+
+    fun setSpeedUnit(unit: SpeedUnit) {
+        viewModelScope.launch { preferences.setSpeedUnit(unit) }
+    }
+
+    fun setDistanceUnit(unit: DistanceUnit) {
+        viewModelScope.launch { preferences.setDistanceUnit(unit) }
+    }
+
+    fun setTemperatureUnit(unit: TemperatureUnit) {
+        viewModelScope.launch { preferences.setTemperatureUnit(unit) }
     }
 
     fun setManualOfflineMode(enabled: Boolean) {
@@ -2753,6 +2821,10 @@ class MotoPackViewModel(
 
     fun stampPassportStop(location: BikerLocation, brewNote: String) {
         features.stampPassportStop(location, brewNote, _myGpsFix.value)
+    }
+
+    fun unstampPassportStop(location: BikerLocation) {
+        features.unstampPassportStop(location)
     }
 
     fun createBikerEvent(

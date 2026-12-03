@@ -8,7 +8,7 @@ A running record of what MotoPack does today and what comes next.
 - Each planned feature has a ready-to-paste prompt. Run one prompt at a time in AI Studio.
 - When a feature lands, tick its checklist, move it to [Implemented](#implemented) and add the date.
 
-Last updated: 02 December 2026
+Last updated: 03 December 2026
 
 ## Status at a glance
 
@@ -18,7 +18,12 @@ Last updated: 02 December 2026
 | Smart battery saver | Implemented (HUD pill + eco ride integration) |
 | Auto-Night mode for the Rider HUD | Implemented (sensor-debounced deep black & red NV) |
 | Full-screen 3D Rider HUD & Garage UI polish | Implemented (full-screen 3D map, glanceable turn card, speed limit sign) |
-| Unrestricted Guest Preview | Implemented (no 30-minute timer lockout) |
+| Unrestricted Guest Preview (with live GPS) | Implemented (runtime GPS telemetry, no lockout timer) |
+| Google Maps-style Routing & Suggestions | Implemented (editable start/destination, swap, recent/past/live suggestions) |
+| Simplified Ask Moto AI (Voice + Text) | Implemented (mic dictation, optional spoken replies, Gemini 4 fallback) |
+| Customizable Units & Large Text Accessibility | Implemented (`mph`/`km/h`, `mi`/`km`, `°C`/`°F`, `1.24x` Large Text toggle) |
+| Biker & Brew Passport Range Gating & Unstamp | Implemented (`<= 0.50 km` stamp gate, `<= 0.25 km` exact GPS verify, unstamp) |
+| Samsung & OnePlus 15 Compatibility + iOS Handover | Implemented (cutout/GPS resilience, battery shortcut, `IOS_HANDOVER_GUIDE.md`) |
 
 ## Planned
 
@@ -125,13 +130,13 @@ Everything below is in the codebase as of the initial commit (November 2026).
 
 - [x] Live rider radar on Google Maps: position, speed, heading and altitude for each pack member
 - [x] Separation alerts when a rider falls behind the pack
-- [x] Route planner using the Google Routes API, with preset passes
+- [x] Route planner with editable Starting Point, Destination, Swap, and as-you-type recent/past/live suggestions
 - [x] Elevation and grade profile for a route
 - [x] Fuel stops along a route from the Places API
 - [x] Turn-by-turn step data, with a geometric fallback when the Routes API gives none
-- [x] Rider HUD: a glanceable riding screen with night and daylight themes
-- [x] Manual eco ride mode to save battery
-- [x] Foreground ride tracking that keeps running with the screen off
+- [x] Full-screen 3D Rider HUD: glanceable turn card, road-sign speed limit, night/daylight/Auto-Night themes
+- [x] Manual eco ride mode and Smart Battery Saver
+- [x] Foreground ride tracking with Samsung & OnePlus display cutout and GPS resilience
 
 ### Weather
 
@@ -142,10 +147,10 @@ Everything below is in the codebase as of the initial commit (November 2026).
 
 ### AI
 
-- [x] AI copilot chat for convoy and riding advice (Gemini through Firebase AI Logic)
+- [x] Simplified "Ask Moto AI" sheet with Voice Dictation, optional TTS spoken replies, and collapsible Safety Briefing
 - [x] Structured safety briefings with a risk level and tactical advice
 - [x] Smart HUD callouts with a short spoken tip
-- [x] AI scenic route suggester with four riding styles, a range limit and a motorway filter
+- [x] AI scenic route suggester with `gemini-4-hydrogen` / `gemini-3.5-flash-lite` fallback and timeout recovery
 
 ### Packs and communication
 
@@ -167,18 +172,19 @@ Everything below is in the codebase as of the initial commit (November 2026).
 ### Garage, events and trips
 
 - [x] Garage: bikes, odometer, maintenance reminders with health status and service history
-- [x] Biker events with hosting, joining and routing to the venue
-- [x] Biker & Brew Passport with stamps and ranks
+- [x] Biker events with hosting, joining, single-line aligned action buttons, and routing to the venue
+- [x] Biker & Brew Passport with 0.50 km check-in gate, 0.25 km exact GPS verification, unstamp flow, and ranks
 - [x] Awards and milestones for distance and elevation
 - [x] Trip summary dashboard with PDF export and social sharing
 
-### Accounts and platform
+### Accounts, accessibility and platform
 
 - [x] Google Sign-In through Credential Manager
-- [x] Unrestricted guest preview without an account
+- [x] Unrestricted guest preview with live GPS location permission and telemetry updates
+- [x] Quick Settings sheet and Pack Hub controls for `Large Text` toggle and custom `mph`/`km/h`, `mi`/`km`, `°C`/`°F` units
 - [x] Firestore security rules with field-level validation, plus rules tests
 - [x] Firebase App Check (reCAPTCHA in release, debug provider in debug)
-- [x] Layout that adapts between a bottom bar on phones and a navigation rail on wider screens
+- [x] Adaptive layout between phone bottom bar and tablet navigation rail, plus `IOS_HANDOVER_GUIDE.md` for iOS/iPadOS
 
 ## Ideas and technical debt
 

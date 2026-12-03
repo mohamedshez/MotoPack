@@ -82,6 +82,9 @@ import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.TelemetryMonoFontFamily
 import com.example.ui.viewmodel.HudNavigationUiState
 import com.example.ui.viewmodel.HudSmartAdvisory
+import com.example.util.RiderUnits
+import com.example.util.SpeedUnit
+import com.example.util.UnitFormatter
 import com.google.android.gms.maps.model.LatLng
 import java.util.Locale
 
@@ -158,7 +161,8 @@ fun RiderHudManeuverHeroCard(
     smartBatterySaverActive: Boolean = false,
     onStepDelta: (Int) -> Unit,
     onResetAutoStep: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    units: RiderUnits = RiderUnits()
 ) {
     val scheme = MaterialTheme.colorScheme
     val accent = maneuverAccentColor(hudNav.currentManeuver, scheme)
@@ -216,7 +220,7 @@ fun RiderHudManeuverHeroCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = formatHudDistance(hudNav.distanceToNextTurnMeters),
+                            text = UnitFormatter.formatApproachDistanceMeters(hudNav.distanceToNextTurnMeters, units.distanceUnit),
                             fontFamily = TelemetryMonoFontFamily,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 36.sp,
@@ -314,7 +318,7 @@ fun RiderHudManeuverHeroCard(
                                 modifier = Modifier.size(15.dp)
                             )
                             Text(
-                                text = "Then ${hudNav.thenDistanceMeters?.let { formatHudDistance(it) }.orEmpty()}",
+                                text = "Then ${hudNav.thenDistanceMeters?.let { UnitFormatter.formatApproachDistanceMeters(it, units.distanceUnit) }.orEmpty()}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = scheme.onSurfaceVariant,
                                 maxLines = 1
@@ -491,8 +495,10 @@ fun RiderHudFreeRideCard(
 fun RoadSpeedLimitSign(
     speedLimitKmh: Int,
     isOverspeed: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    speedUnit: SpeedUnit = SpeedUnit.KMH
 ) {
+    val displayedLimit = UnitFormatter.convertSpeedLimitKmh(speedLimitKmh, speedUnit)
     Surface(
         shape = CircleShape,
         color = if (isOverspeed) Color(0xFFFEE2E2) else Color.White,
@@ -509,7 +515,7 @@ fun RoadSpeedLimitSign(
             verticalArrangement = Arrangement.Center
         ) {
             Text(
-                text = "$speedLimitKmh",
+                text = "$displayedLimit",
                 fontFamily = TelemetryMonoFontFamily,
                 fontWeight = FontWeight.ExtraBold,
                 fontSize = 20.sp,
@@ -518,7 +524,7 @@ fun RoadSpeedLimitSign(
                 maxLines = 1
             )
             Text(
-                text = "MAX",
+                text = if (speedUnit == SpeedUnit.MPH) "MPH" else "MAX",
                 fontWeight = FontWeight.Bold,
                 fontSize = 7.sp,
                 lineHeight = 8.sp,
@@ -537,16 +543,17 @@ fun RiderHudTelemetryGrid(
     smartBatterySaverActive: Boolean = ecoRideMode,
     onToggleEcoMode: (Boolean) -> Unit,
     onToggleSmartBatterySaver: (Boolean) -> Unit = onToggleEcoMode,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    units: RiderUnits = RiderUnits()
 ) {
     val scheme = MaterialTheme.colorScheme
-    val speedKmh = myGpsFix.speedKmh.toInt()
+    val displayedSpeed = UnitFormatter.convertSpeedKmh(myGpsFix.speedKmh, units.speedUnit)
     val speedLimitKmh = estimateRoadSpeedLimitKmh(
         instruction = hudNav.currentInstruction,
         routeName = hudNav.routeName,
         hasActiveRoute = hudNav.hasActiveRoute
     )
-    val isOverspeed = speedKmh > speedLimitKmh
+    val isOverspeed = myGpsFix.speedKmh > speedLimitKmh
 
     // Glanceable single-row cockpit bar: Current Speed | Speed Limit Sign | Distance & ETA + Saver
     Surface(
@@ -572,7 +579,7 @@ fun RiderHudTelemetryGrid(
                 horizontalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 Text(
-                    text = "$speedKmh",
+                    text = "$displayedSpeed",
                     fontFamily = TelemetryMonoFontFamily,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 36.sp,
@@ -582,12 +589,12 @@ fun RiderHudTelemetryGrid(
                 )
                 Column(modifier = Modifier.padding(bottom = 3.dp)) {
                     Text(
-                        text = "km/h",
+                        text = units.speedUnit.label,
                         style = MaterialTheme.typography.labelSmall,
                         color = scheme.onSurfaceVariant
                     )
                     Text(
-                        text = "${myGpsFix.altitudeM.toInt()}m",
+                        text = UnitFormatter.formatElevationMeters(myGpsFix.altitudeM, units.distanceUnit),
                         style = MaterialTheme.typography.labelSmall,
                         color = scheme.tertiary
                     )
@@ -597,7 +604,8 @@ fun RiderHudTelemetryGrid(
             // Center: Circular Speed Limit Road Sign
             RoadSpeedLimitSign(
                 speedLimitKmh = speedLimitKmh,
-                isOverspeed = isOverspeed
+                isOverspeed = isOverspeed,
+                speedUnit = units.speedUnit
             )
 
             // Right: Distance, ETA, and Smart Battery Saver toggle pill
@@ -607,7 +615,7 @@ fun RiderHudTelemetryGrid(
             ) {
                 Text(
                     text = if (hudNav.hasActiveRoute) {
-                        String.format(Locale.US, "%.1f km • %d min", hudNav.remainingRouteKm, hudNav.remainingEtaMin)
+                        "${UnitFormatter.formatDistanceKm(hudNav.remainingRouteKm, units.distanceUnit)} • ${hudNav.remainingEtaMin} min"
                     } else {
                         "Free Ride GPS"
                     },

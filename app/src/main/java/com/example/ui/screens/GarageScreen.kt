@@ -72,6 +72,9 @@ import com.example.data.model.MaintenanceReminderItem
 import com.example.data.model.MaintenanceTaskType
 import com.example.data.model.ServiceHistoryLog
 import com.example.ui.theme.TelemetryMonoFontFamily
+import com.example.util.DistanceUnit
+import com.example.util.RiderUnits
+import com.example.util.UnitFormatter
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -111,7 +114,8 @@ fun GarageScreen(
         notes: String
     ) -> Unit,
     onDeleteReminder: (itemId: String) -> Unit,
-    onDeleteServiceLog: (logId: String) -> Unit
+    onDeleteServiceLog: (logId: String) -> Unit,
+    units: RiderUnits = RiderUnits()
 ) {
     var selectedBikeId by rememberSaveable { mutableStateOf("") }
     var selectedSectionTab by rememberSaveable { mutableIntStateOf(0) }
@@ -284,11 +288,13 @@ fun GarageScreen(
                                 color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
                             ) {
                                 Text(
-                                    text = "${selectedBike.currentOdometerKm.toInt()} km",
+                                    text = UnitFormatter.formatDistanceKm(selectedBike.currentOdometerKm, units.distanceUnit, decimals = 0),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontFamily = TelemetryMonoFontFamily,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    softWrap = false,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                 )
                             }
@@ -300,14 +306,22 @@ fun GarageScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             OutlinedButton(
-                                onClick = { onUpdateOdometer(selectedBike.id, selectedBike.currentOdometerKm + 50.0) },
+                                onClick = {
+                                    val stepKm = if (units.distanceUnit == DistanceUnit.MI) {
+                                        UnitFormatter.convertDistanceToKm(30.0, DistanceUnit.MI)
+                                    } else {
+                                        50.0
+                                    }
+                                    onUpdateOdometer(selectedBike.id, selectedBike.currentOdometerKm + stepKm)
+                                },
                                 shape = RoundedCornerShape(12.dp),
                                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                                 modifier = Modifier
                                     .defaultMinSize(minHeight = 48.dp)
                                     .testTag("garage_add_50km_button")
                             ) {
-                                Text("+50 km", maxLines = 1, softWrap = false)
+                                val stepLabel = if (units.distanceUnit == DistanceUnit.MI) "+30 mi" else "+50 km"
+                                Text(stepLabel, maxLines = 1, softWrap = false)
                             }
                             OutlinedButton(
                                 onClick = { showOdometerDialogFor = selectedBike },
@@ -350,8 +364,9 @@ fun GarageScreen(
                             .testTag("garage_tab_maintenance")
                     ) {
                         Text(
-                            text = "Maintenance (${bikeReminders.size})",
+                            text = "Maintenance",
                             maxLines = 1,
+                            softWrap = false,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
@@ -364,8 +379,9 @@ fun GarageScreen(
                             .testTag("garage_tab_history")
                     ) {
                         Text(
-                            text = "Service History (${bikeLogs.size})",
+                            text = "Service History",
                             maxLines = 1,
+                            softWrap = false,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
@@ -381,7 +397,7 @@ fun GarageScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Mileage Maintenance (${bikeReminders.size})",
+                            text = "Mileage Maintenance",
                             style = MaterialTheme.typography.titleMedium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -425,9 +441,9 @@ fun GarageScreen(
                         MaintenanceHealthStatus.GOOD -> MaterialTheme.colorScheme.secondary
                     }
                     val statusLabel = when (computed.status) {
-                        MaintenanceHealthStatus.OVERDUE -> "OVERDUE by ${(-computed.remainingKm).toInt()} km"
-                        MaintenanceHealthStatus.DUE_SOON -> "DUE SOON • ${computed.remainingKm.toInt()} km left"
-                        MaintenanceHealthStatus.GOOD -> "${computed.remainingKm.toInt()} km remaining"
+                        MaintenanceHealthStatus.OVERDUE -> "OVERDUE by ${UnitFormatter.formatDistanceKm(-computed.remainingKm, units.distanceUnit, decimals = 0)}"
+                        MaintenanceHealthStatus.DUE_SOON -> "DUE SOON • ${UnitFormatter.formatDistanceKm(computed.remainingKm, units.distanceUnit, decimals = 0)} left"
+                        MaintenanceHealthStatus.GOOD -> "${UnitFormatter.formatDistanceKm(computed.remainingKm, units.distanceUnit, decimals = 0)} remaining"
                     }
                     Card(
                         shape = RoundedCornerShape(18.dp),
@@ -500,7 +516,7 @@ fun GarageScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Every ${computed.item.intervalKm.toInt()} km • Next at ${computed.item.nextDueOdometerKm.toInt()} km",
+                                    text = "Every ${UnitFormatter.formatDistanceKm(computed.item.intervalKm, units.distanceUnit, decimals = 0)} • Next at ${UnitFormatter.formatDistanceKm(computed.item.nextDueOdometerKm, units.distanceUnit, decimals = 0)}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier
@@ -550,9 +566,10 @@ fun GarageScreen(
                         ) {
                             Icon(Icons.Default.History, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             Text(
-                                text = "Service History (${bikeLogs.size})",
+                                text = "Service History",
                                 style = MaterialTheme.typography.titleMedium,
                                 maxLines = 1,
+                                softWrap = false,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
@@ -603,7 +620,7 @@ fun GarageScreen(
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(log.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                                 Text(
-                                    text = "${log.odometerKm.toInt()} km • ${dateFmt.format(Date(log.performedAtMs))} • ${log.shopOrDiy}",
+                                    text = "${UnitFormatter.formatDistanceKm(log.odometerKm, units.distanceUnit, decimals = 0)} • ${dateFmt.format(Date(log.performedAtMs))} • ${log.shopOrDiy}",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontFamily = TelemetryMonoFontFamily,
                                     color = MaterialTheme.colorScheme.secondary

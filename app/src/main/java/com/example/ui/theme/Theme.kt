@@ -7,8 +7,13 @@ import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+
+const val LARGE_FONT_SCALE_MULTIPLIER = 1.24f
 
 enum class HudThemeMode {
     AUTO,
@@ -97,6 +102,7 @@ fun MotoPackTheme(
     isBatteryEfficiencyMode: Boolean = false,
     isAmbientLowLight: Boolean = false,
     isRiderHudSurface: Boolean = false,
+    largeFontMode: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val systemDark = isSystemInDarkTheme()
@@ -121,11 +127,23 @@ fun MotoPackTheme(
         }
     }
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = MotoPackTypography,
-        shapes = MotoPackShapes,
-        content = content
-    )
+    val currentDensity = LocalDensity.current
+    val effectiveDensity = if (largeFontMode) {
+        Density(
+            density = currentDensity.density,
+            fontScale = (currentDensity.fontScale * LARGE_FONT_SCALE_MULTIPLIER).coerceAtMost(1.8f)
+        )
+    } else {
+        currentDensity
+    }
+
+    CompositionLocalProvider(LocalDensity provides effectiveDensity) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = MotoPackTypography,
+            shapes = MotoPackShapes,
+            content = content
+        )
+    }
 }
 

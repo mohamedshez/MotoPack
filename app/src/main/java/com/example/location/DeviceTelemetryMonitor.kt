@@ -1,10 +1,12 @@
 package com.example.location
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -14,11 +16,13 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.BatteryManager
 import android.os.Looper
+import androidx.core.content.ContextCompat
 import com.google.android.gms.location.LocationCallback
 import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
+import com.google.android.gms.tasks.CancellationTokenSource
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -197,9 +201,27 @@ class DeviceTelemetryMonitor(private val context: Context) {
         awaitClose { runCatching { cm.unregisterNetworkCallback(callback) } }
     }.distinctUntilChanged()
 
+    fun hasLocationPermission(): Boolean {
+        val fine = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        val coarse = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        return fine || coarse
+    }
+
     @SuppressLint("MissingPermission")
     fun observeLocationFixes(ecoMode: Boolean): Flow<LiveGpsFix> = callbackFlow {
+        if (!hasLocationPermission()) {
+            awaitClose { }
+            return@callbackFlow
+        }
+
         val client = LocationServices.getFusedLocationProviderClient(context)
+        val cancellationSource = CancellationTokenSource()
 
         val intervalMs = if (ecoMode) 20_000L else 5_000L
         val priority = if (ecoMode) {
@@ -209,38 +231,42 @@ class DeviceTelemetryMonitor(private val context: Context) {
         }
 
         val request = LocationRequest.Builder(priority, intervalMs)
-            .setMinUpdateIntervalMillis(if (ecoMode) 10_000L else 3_000L)
+            .setMinUpdateIntervalMillis(if (ecoMode) 10_000L else 2_500L)
             .setMinUpdateDistanceMeters(if (ecoMode) 15f else 5f)
             .setMaxUpdateDelayMillis(if (ecoMode) 30_000L else 8_000L)
+            .setWaitForAccurateLocation(false)
             .build()
 
-        // Emit last known location immediately, and actively request a single current fix if available
-        client.lastLocation.addOnSuccessListener { loc ->
-            if (loc != null) {
-                trySend(
-                    LiveGpsFix(
-                        lat = loc.latitude,
-                        lng = loc.longitude,
-                        speedKmh = (loc.speed * 3.6).coerceAtLeast(0.0),
-                        headingDeg = loc.bearing,
-                        altitudeM = loc.altitude,
-                        timestampMs = loc.time
+        runCatching {
+            client.lastLocation.addOnSuccessListener { loc ->
+                if (loc != null) {
+                    trySend(
+                        LiveGpsFix(
+                            lat = loc.latitude,
+                            lng = loc.longitude,
+                            speedKmh = (loc.speed * 3.6).coerceAtLeast(0.0),
+                            headingDeg = loc.bearing,
+                            altitudeM = loc.altitude,
+                            timestampMs = loc.time
+                        )
                     )
-                )
+                }
             }
         }
-        client.getCurrentLocation(priority, null).addOnSuccessListener { loc ->
-            if (loc != null) {
-                trySend(
-                    LiveGpsFix(
-                        lat = loc.latitude,
-                        lng = loc.longitude,
-                        speedKmh = (loc.speed * 3.6).coerceAtLeast(0.0),
-                        headingDeg = loc.bearing,
-                        altitudeM = loc.altitude,
-                        timestampMs = loc.time
+        runCatching {
+            client.getCurrentLocation(priority, cancellationSource.token).addOnSuccessListener { loc ->
+                if (loc != null) {
+                    trySend(
+                        LiveGpsFix(
+                            lat = loc.latitude,
+                            lng = loc.longitude,
+                            speedKmh = (loc.speed * 3.6).coerceAtLeast(0.0),
+                            headingDeg = loc.bearing,
+                            altitudeM = loc.altitude,
+                            timestampMs = loc.time
+                        )
                     )
-                )
+                }
             }
         }
 
@@ -260,7 +286,15 @@ class DeviceTelemetryMonitor(private val context: Context) {
             }
         }
 
-        client.requestLocationUpdates(request, callback, Looper.getMainLooper())
-        awaitClose { client.removeLocationUpdates(callback) }
+        try {
+            client.requestLocationUpdates(request, callback, Looper.getMainLooper())
+        } catch (_: SecurityException) {
+            close()
+            return@callbackFlow
+        }
+        awaitClose {
+            cancellationSource.cancel()
+            runCatching { client.removeLocationUpdates(callback) }
+        }
     }
 }

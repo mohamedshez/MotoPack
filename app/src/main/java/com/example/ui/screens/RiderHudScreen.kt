@@ -77,6 +77,8 @@ import com.example.ui.theme.DaylightColorScheme
 import com.example.ui.theme.HudThemeMode
 import com.example.ui.theme.NightHudColorScheme
 import com.example.ui.viewmodel.HudNavigationUiState
+import com.example.util.RiderUnits
+import com.example.util.UnitFormatter
 import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.TileProvider
 import java.util.Locale
@@ -119,7 +121,8 @@ fun RiderHudScreen(
     onStandDownSos: () -> Unit,
     onExitHud: () -> Unit,
     plannedRoute: ComputedMotoRoute? = null,
-    offlineTileProvider: TileProvider? = null
+    offlineTileProvider: TileProvider? = null,
+    units: RiderUnits = RiderUnits()
 ) {
     val systemDark = isSystemInDarkTheme()
     val isBatteryEcoDark = smartBatterySaverActive || ecoRideMode
@@ -196,7 +199,7 @@ fun RiderHudScreen(
         val key = "${hudNav.currentStepIndex}_$bucket"
         if (lastSpokenStepKey != key) {
             lastSpokenStepKey = key
-            val distPhrase = formatHudDistance(hudNav.distanceToNextTurnMeters)
+            val distPhrase = UnitFormatter.formatApproachDistanceMeters(hudNav.distanceToNextTurnMeters, units.distanceUnit)
             speakAnnouncement("In $distPhrase, ${hudNav.currentInstruction}")
         }
     }
@@ -435,7 +438,8 @@ fun RiderHudScreen(
                             hudHapticsEnabled = hudHapticsEnabled,
                             smartBatterySaverActive = smartBatterySaverActive,
                             onStepDelta = onStepDelta,
-                            onResetAutoStep = onResetAutoStep
+                            onResetAutoStep = onResetAutoStep,
+                            units = units
                         )
                     } else {
                         RiderHudFreeRideCard(
@@ -492,7 +496,8 @@ fun RiderHudScreen(
                         ecoRideMode = ecoRideMode,
                         smartBatterySaverActive = smartBatterySaverActive,
                         onToggleEcoMode = onToggleEcoMode,
-                        onToggleSmartBatterySaver = onToggleSmartBatterySaver
+                        onToggleSmartBatterySaver = onToggleSmartBatterySaver,
+                        units = units
                     )
 
                     PttLiveRecordingBanner(

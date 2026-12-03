@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ShareLocation
 import androidx.compose.material.icons.filled.Sos
 import androidx.compose.material.icons.filled.Stop
@@ -108,6 +109,10 @@ import com.example.mesh.MeshVpnStatus
 import com.example.mesh.P2pMeshUiState
 import com.example.ui.theme.TelemetryMonoFontFamily
 import com.example.ui.viewmodel.IncomingSosAlert
+import com.example.util.DistanceUnit
+import com.example.util.RiderUnits
+import com.example.util.SpeedUnit
+import com.example.util.UnitFormatter
 import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.LatLng
@@ -209,7 +214,9 @@ fun MapRadarScreen(
     onStopAndSendPttRecording: () -> Unit = {},
     onCancelPttRecording: () -> Unit = {},
     onTogglePlayVoice: (DecryptedPackMessage) -> Unit = {},
-    onTogglePttAutoPlay: (Boolean) -> Unit = {}
+    onTogglePttAutoPlay: (Boolean) -> Unit = {},
+    units: RiderUnits = RiderUnits(),
+    onOpenQuickSettings: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -356,10 +363,10 @@ fun MapRadarScreen(
                     val fuelPos = LatLng(station.lat, station.lng)
                     val markerState = rememberUpdatedMarkerState(position = fuelPos)
                     MarkerComposable(
-                        keys = arrayOf<Any>(station.id, isDarkHud),
+                        keys = arrayOf<Any>(station.id, isDarkHud, units.distanceUnit),
                         state = markerState,
                         title = station.name,
-                        snippet = String.format("+%.1f km along route", station.distanceAlongKm)
+                        snippet = "+${UnitFormatter.formatDistanceKm(station.distanceAlongKm, units.distanceUnit)} along route"
                     ) {
                         Surface(
                             shape = CircleShape,
@@ -497,7 +504,8 @@ fun MapRadarScreen(
                             rider.distanceFromMeKm.toInt(),
                             rider.batteryPercent,
                             isSelected,
-                            rider.isOnline
+                            rider.isOnline,
+                            units.distanceUnit
                         ),
                         state = markerState,
                         onClick = {
@@ -508,7 +516,8 @@ fun MapRadarScreen(
                         RiderAvatarMapMarker(
                             rider = rider,
                             isMe = isMe,
-                            isSelected = isSelected
+                            isSelected = isSelected,
+                            distanceUnit = units.distanceUnit
                         )
                     }
                 }
@@ -586,9 +595,22 @@ fun MapRadarScreen(
                     }
 
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        IconButton(
+                            onClick = onOpenQuickSettings,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("open_quick_settings_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Settings,
+                                contentDescription = "Rider Units and Font Settings",
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+
                         // Battery Efficiency Mode toggle pill
                         Surface(
                             onClick = { onToggleEcoMode(!ecoRideMode) },
@@ -614,7 +636,9 @@ fun MapRadarScreen(
                                 Text(
                                     text = if (ecoRideMode) "BATT ECO" else "LIVE",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = if (ecoRideMode) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = if (ecoRideMode) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
@@ -643,12 +667,14 @@ fun MapRadarScreen(
                                 Spacer(modifier = Modifier.width(3.dp))
                                 Text(
                                     text = if (isRideTrackingActive) {
-                                        String.format("%.1f km", sessionDistanceKm)
+                                        UnitFormatter.formatDistanceKm(sessionDistanceKm, units.distanceUnit)
                                     } else {
                                         "Ride"
                                     },
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = if (isRideTrackingActive) Color.White else MaterialTheme.colorScheme.onPrimary
+                                    color = if (isRideTrackingActive) Color.White else MaterialTheme.colorScheme.onPrimary,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
@@ -690,7 +716,7 @@ fun MapRadarScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "SOS: ${activeIncomingSos.senderName}${
-                                    activeIncomingSos.distanceKm?.let { String.format(" (%.1f km away)", it) } ?: ""
+                                    activeIncomingSos.distanceKm?.let { " (${UnitFormatter.formatDistanceKm(it, units.distanceUnit)} away)" } ?: ""
                                 }",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = Color.White,
@@ -802,7 +828,7 @@ fun MapRadarScreen(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = if (rider.userId == currentUserId) "${rider.batteryPercent}%" else String.format("%.1f km", rider.distanceFromMeKm),
+                                    text = if (rider.userId == currentUserId) "${rider.batteryPercent}%" else UnitFormatter.formatDistanceKm(rider.distanceFromMeKm, units.distanceUnit),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = if (isSel) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.secondary
                                 )
@@ -943,14 +969,13 @@ fun MapRadarScreen(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                                val windLabel = if (units.speedUnit == SpeedUnit.MPH) {
+                                    "${UnitFormatter.convertSpeedKmh(wx.windSpeedKmh, SpeedUnit.MPH)} mph (gusts ${UnitFormatter.convertSpeedKmh(wx.windGustKmh, SpeedUnit.MPH)})"
+                                } else {
+                                    "${wx.windSpeedKmh.toInt()} km/h (gusts ${wx.windGustKmh.toInt()})"
+                                }
                                 Text(
-                                    text = String.format(
-                                        "%.0f°C • Wind %.0f km/h (gusts %.0f) • %s",
-                                        wx.tempCelsius,
-                                        wx.windSpeedKmh,
-                                        wx.windGustKmh,
-                                        wx.providerLabel
-                                    ),
+                                    text = "${UnitFormatter.formatTemperature(wx.tempCelsius, units.temperatureUnit)} • Wind $windLabel • ${wx.providerLabel}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -998,12 +1023,7 @@ fun MapRadarScreen(
                                 modifier = Modifier.size(15.dp)
                             )
                             Text(
-                                text = String.format(
-                                    "%s • %.0f°C • Wind %.0f km/h",
-                                    wx.locationName,
-                                    wx.tempCelsius,
-                                    wx.windSpeedKmh
-                                ),
+                                text = "${wx.locationName} • ${UnitFormatter.formatTemperature(wx.tempCelsius, units.temperatureUnit)} • Wind ${UnitFormatter.formatSpeed(wx.windSpeedKmh, units.speedUnit)}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -1276,7 +1296,8 @@ fun MapRadarScreen(
             copilotState = aiCopilotState,
             onRunBriefing = onRunAiBriefing,
             onAskQuestion = onAskAiCopilot,
-            onDismiss = { showAiCopilotSheet = false }
+            onDismiss = { showAiCopilotSheet = false },
+            units = units
         )
     }
 
@@ -1289,6 +1310,7 @@ fun MapRadarScreen(
             RiderStatsSheetContent(
                 rider = rider,
                 trips = if (rider.userId == currentUserId) userTrips else emptyList(),
+                units = units,
                 onCallPhone = { phone ->
                     val dialIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$phone"))
                     context.startActivity(dialIntent)
@@ -1408,7 +1430,8 @@ private fun PackPinMapMarker(
 private fun RiderAvatarMapMarker(
     rider: DecryptedRiderState,
     isMe: Boolean,
-    isSelected: Boolean
+    isSelected: Boolean,
+    distanceUnit: DistanceUnit = DistanceUnit.KM
 ) {
     val ringColor = when {
         isSelected -> Color(0xFFFFB300)
@@ -1450,7 +1473,7 @@ private fun RiderAvatarMapMarker(
             border = BorderStroke(1.dp, ringColor.copy(alpha = 0.6f))
         ) {
             Text(
-                text = if (isMe) "YOU" else String.format("%.1f km", rider.distanceFromMeKm),
+                text = if (isMe) "YOU" else UnitFormatter.formatDistanceKm(rider.distanceFromMeKm, distanceUnit),
                 style = MaterialTheme.typography.labelSmall,
                 color = Color.White,
                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
@@ -1463,6 +1486,7 @@ private fun RiderAvatarMapMarker(
 private fun RiderStatsSheetContent(
     rider: DecryptedRiderState,
     trips: List<RideTrip>,
+    units: RiderUnits = RiderUnits(),
     onCallPhone: (String) -> Unit,
     onClose: () -> Unit
 ) {
@@ -1486,17 +1510,17 @@ private fun RiderStatsSheetContent(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            StatMiniBox("Speed", String.format("%.0f km/h", rider.speedKmh), Modifier.weight(1f))
-            StatMiniBox("Altitude", String.format("%.0f m", rider.altitudeM), Modifier.weight(1f))
+            StatMiniBox("Speed", UnitFormatter.formatSpeed(rider.speedKmh, units.speedUnit), Modifier.weight(1f))
+            StatMiniBox("Altitude", UnitFormatter.formatElevationMeters(rider.altitudeM, units.distanceUnit), Modifier.weight(1f))
             StatMiniBox("Battery", "${rider.batteryPercent}%", Modifier.weight(1f))
         }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            StatMiniBox("Shared Dist", String.format("%.1f km", rider.totalDistanceKm), Modifier.weight(1f))
-            StatMiniBox("Elevation", String.format("%.0f m", rider.elevationClimbedM), Modifier.weight(1f))
-            StatMiniBox("Separation", String.format("%.1f km", rider.distanceFromMeKm), Modifier.weight(1f))
+            StatMiniBox("Shared Dist", UnitFormatter.formatDistanceKm(rider.totalDistanceKm, units.distanceUnit), Modifier.weight(1f))
+            StatMiniBox("Elevation", UnitFormatter.formatElevationMeters(rider.elevationClimbedM, units.distanceUnit), Modifier.weight(1f))
+            StatMiniBox("Separation", UnitFormatter.formatDistanceKm(rider.distanceFromMeKm, units.distanceUnit), Modifier.weight(1f))
         }
 
         if (rider.phoneNumber.isNotBlank()) {
@@ -1532,7 +1556,7 @@ private fun RiderStatsSheetContent(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(trip.title, style = MaterialTheme.typography.titleSmall)
                             Text(
-                                String.format("%.1f km • +%.0f m climb", trip.distanceKm, trip.elevationGainM),
+                                "${UnitFormatter.formatDistanceKm(trip.distanceKm, units.distanceUnit)} • +${UnitFormatter.formatElevationMeters(trip.elevationGainM, units.distanceUnit)} climb",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
