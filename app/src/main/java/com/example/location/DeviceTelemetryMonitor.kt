@@ -5,6 +5,10 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -34,6 +38,61 @@ data class LiveGpsFix(
     val timestampMs: Long
 )
 
+data class AmbientLightState(
+    val lux: Float = -1f,
+    val hasLightSensor: Boolean = false,
+    val isLowLightNight: Boolean = false
+)
+
+object AmbientLightThreshold {
+    const val ENTER_NIGHT_LUX = 20f
+    const val EXIT_NIGHT_LUX = 45f
+    const val TRANSITION_DWELL_MS = 2_500L
+
+    fun nextLowLightState(
+        lux: Float,
+        currentlyLowLight: Boolean,
+        enterNightLux: Float = ENTER_NIGHT_LUX,
+        exitNightLux: Float = EXIT_NIGHT_LUX
+    ): Boolean {
+        return if (!currentlyLowLight && lux <= enterNightLux) {
+            true
+        } else if (currentlyLowLight && lux >= exitNightLux) {
+            false
+        } else {
+            currentlyLowLight
+        }
+    }
+
+    /**
+     * Prevents rapid sensor spikes from flickering night/day states by requiring the
+     * opposite state to hold continuously for [dwellMs] before committing the switch.
+     */
+    fun nextStableLowLightState(
+        lux: Float,
+        committedLowLight: Boolean,
+        pendingTargetState: Boolean?,
+        pendingSinceMs: Long,
+        nowMs: Long,
+        dwellMs: Long = TRANSITION_DWELL_MS,
+        enterNightLux: Float = ENTER_NIGHT_LUX,
+        exitNightLux: Float = EXIT_NIGHT_LUX
+    ): Triple<Boolean, Boolean?, Long> {
+        val candidate = nextLowLightState(lux, committedLowLight, enterNightLux, exitNightLux)
+        if (candidate == committedLowLight) {
+            return Triple(committedLowLight, null, 0L)
+        }
+        if (pendingTargetState != candidate) {
+            return Triple(committedLowLight, candidate, nowMs)
+        }
+        return if ((nowMs - pendingSinceMs) >= dwellMs) {
+            Triple(candidate, null, 0L)
+        } else {
+            Triple(committedLowLight, pendingTargetState, pendingSinceMs)
+        }
+    }
+}
+
 class DeviceTelemetryMonitor(private val context: Context) {
 
     fun observeBatteryState(): Flow<DeviceBatteryState> = callbackFlow {
@@ -57,6 +116,61 @@ class DeviceTelemetryMonitor(private val context: Context) {
         }
         context.registerReceiver(receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         awaitClose { runCatching { context.unregisterReceiver(receiver) } }
+    }.distinctUntilChanged()
+
+    fun observeAmbientLightLux(
+        enterNightLux: Float = AmbientLightThreshold.ENTER_NIGHT_LUX,
+        exitNightLux: Float = AmbientLightThreshold.EXIT_NIGHT_LUX
+    ): Flow<AmbientLightState> = callbackFlow {
+        val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        val lightSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_LIGHT)
+        if (sensorManager == null || lightSensor == null) {
+            trySend(AmbientLightState(lux = -1f, hasLightSensor = false, isLowLightNight = false))
+            awaitClose { }
+            return@callbackFlow
+        }
+
+        var isLowLight = false
+        var pendingTarget: Boolean? = null
+        var pendingSinceMs = 0L
+        var lastDispatchedLight = false
+        trySend(AmbientLightState(lux = -1f, hasLightSensor = true, isLowLightNight = false))
+
+        val listener = object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent?) {
+                val luxValue = event?.values?.firstOrNull() ?: return
+                val (stableLight, nextPending, nextPendingSince) =
+                    AmbientLightThreshold.nextStableLowLightState(
+                        lux = luxValue,
+                        committedLowLight = isLowLight,
+                        pendingTargetState = pendingTarget,
+                        pendingSinceMs = pendingSinceMs,
+                        nowMs = System.currentTimeMillis(),
+                        enterNightLux = enterNightLux,
+                        exitNightLux = exitNightLux
+                    )
+                isLowLight = stableLight
+                pendingTarget = nextPending
+                pendingSinceMs = nextPendingSince
+                if (isLowLight != lastDispatchedLight) {
+                    lastDispatchedLight = isLowLight
+                    trySend(
+                        AmbientLightState(
+                            lux = luxValue,
+                            hasLightSensor = true,
+                            isLowLightNight = isLowLight
+                        )
+                    )
+                }
+            }
+
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+        }
+
+        sensorManager.registerListener(listener, lightSensor, SensorManager.SENSOR_DELAY_UI)
+        awaitClose {
+            runCatching { sensorManager.unregisterListener(listener) }
+        }
     }.distinctUntilChanged()
 
     fun observeNetworkConnected(): Flow<Boolean> = callbackFlow {

@@ -649,6 +649,7 @@ fun EventsAndPassportScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp)
+                                .testTag("event_route_${event.id}")
                         ) {
                             Icon(Icons.Default.LocationOn, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))

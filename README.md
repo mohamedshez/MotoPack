@@ -42,7 +42,7 @@ elevation-aware routes, proactive weather alerts, push-to-talk voice and an offl
 | **Packs** | Create a pack, share an invite code, chat, send urgent "ring / ping" alerts, set challenges and plan pack events. Up to 30 members per pack. |
 | **Route planner** | Routes from the Google Routes API with an elevation and grade profile, fuel stops from Places, and an AI scenic route suggester (twisties, scenic views, café cruise or smooth flow). |
 | **Weather shield** | Scans the corridor ahead for thunderstorms, heavy rain, crosswinds and ice risk, then sends a notification with one-tap "route to safe stop" or "detour around hazard" actions. |
-| **Rider HUD** | A glanceable, high-contrast riding screen with a night (OLED amber) and day theme, plus an eco mode that eases off GPS polling to save battery. |
+| **Rider HUD** | Full-screen 3D navigation map with moving motorcycle marker, glanceable turn banner, speed limit road sign, system-matched Light/Dark theme, Auto-Night ambient red mode, turn haptics, and Smart Battery Saver. |
 | **AI copilot** | Gemini-powered convoy advice, structured safety briefings and short spoken HUD callouts, through Firebase AI Logic. |
 | **Push to talk** | Short voice clips (up to 20 s, AMR or AAC) sent to the pack, with auto-play and an offline queue. |
 | **Offline mode** | Download map areas, cache routes, riders and pins in Room, and queue breadcrumbs and voice clips until signal returns. |
@@ -51,7 +51,7 @@ elevation-aware routes, proactive weather alerts, push-to-talk voice and an offl
 | **Garage** | Your bikes, maintenance reminders with health status, and a service history log. |
 | **Events and passport** | Biker events and a "Biker & Brew Passport" that collects stamps and ranks. |
 | **Trip reports** | A trip summary dashboard with a formatted PDF export and a share-to-social caption. |
-| **Guest preview** | Try routes, events, garage and trip reports for 30 minutes without signing in. Pack radar, cloud sync and voice need Google Sign-In. |
+| **Guest preview** | Try routes, full-screen Rider HUD, events, garage and trip reports without an account or time limit. Pack radar, cloud sync and voice need Google Sign-In. |
 
 ## Screenshots
 

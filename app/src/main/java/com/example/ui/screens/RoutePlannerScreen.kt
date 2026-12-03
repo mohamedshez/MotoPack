@@ -142,14 +142,18 @@ fun RoutePlannerScreen(
         )
     }
 
+    var isMapLoaded by remember { mutableStateOf(false) }
     val cameraPositionState = rememberCameraPositionState {
         position = CameraPosition.fromLatLngZoom(LatLng(myGpsFix.lat, myGpsFix.lng), 10.5f)
     }
 
-    LaunchedEffect(plannedRoute?.points) {
+    LaunchedEffect(isMapLoaded, plannedRoute?.points) {
+        if (!isMapLoaded) return@LaunchedEffect
         val mid = plannedRoute?.points?.let { if (it.isNotEmpty()) it[it.size / 2] else null }
         if (mid != null) {
-            cameraPositionState.animate(CameraUpdateFactory.newLatLngZoom(mid, 10.5f))
+            runCatching {
+                cameraPositionState.animate(CameraUpdateFactory.newLatLngZoom(mid, 10.5f))
+            }
         }
     }
 
@@ -300,7 +304,8 @@ fun RoutePlannerScreen(
                                 uiSettings = MapUiSettings(
                                     zoomControlsEnabled = false,
                                     mapToolbarEnabled = false
-                                )
+                                ),
+                                onMapLoaded = { isMapLoaded = true }
                             ) {
                                 if ((isEffectiveOffline || activeOfflineArea != null) && offlineTileProvider != null) {
                                     TileOverlay(
@@ -447,10 +452,14 @@ fun RoutePlannerScreen(
                                             plannedRoute.fuelStations.forEach { station ->
                                                 Surface(
                                                     onClick = {
-                                                        scope.launch {
-                                                            cameraPositionState.animate(
-                                                                CameraUpdateFactory.newLatLngZoom(LatLng(station.lat, station.lng), 14f)
-                                                            )
+                                                        if (isMapLoaded) {
+                                                            scope.launch {
+                                                                runCatching {
+                                                                    cameraPositionState.animate(
+                                                                        CameraUpdateFactory.newLatLngZoom(LatLng(station.lat, station.lng), 14f)
+                                                                    )
+                                                                }
+                                                            }
                                                         }
                                                     },
                                                     shape = RoundedCornerShape(14.dp),

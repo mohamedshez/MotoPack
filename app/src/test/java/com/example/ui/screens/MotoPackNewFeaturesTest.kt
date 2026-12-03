@@ -8,8 +8,10 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.printToString
 import androidx.test.core.app.ApplicationProvider
 import com.example.ai.ScenicRoutePreferences
 import com.example.ai.ScenicRouteRecommendation
@@ -308,6 +310,12 @@ class MotoPackNewFeaturesTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("garage_active_bike_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("garage_edit_odometer_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("garage_add_reminder_button").assertIsDisplayed()
+        val odoBounds = composeTestRule.onNodeWithTag("garage_edit_odometer_button").fetchSemanticsNode().boundsInRoot
+        val reminderBounds = composeTestRule.onNodeWithTag("garage_add_reminder_button").fetchSemanticsNode().boundsInRoot
+        assertTrue(reminderBounds.left >= odoBounds.right || reminderBounds.top >= odoBounds.bottom)
+        composeTestRule.onNodeWithTag("complete_service_rem_chain").assertIsDisplayed()
         composeTestRule.onNodeWithTag("garage_add_50km_button").performClick()
         composeTestRule.waitForIdle()
 
@@ -394,24 +402,22 @@ class MotoPackNewFeaturesTest {
     }
 
     @Test
-    fun guestSessionState_enforces30MinLimit_andBlocksAppWithGoogleSignInOnly() {
+    fun guestSessionState_allowsUnlimitedGuestAccess_withNoExpirationLockout() {
         val t0 = 1_700_000_000_000L
         val activeState = GuestSessionState(firstStartedAtMs = t0, isActiveSession = true)
         assertFalse(activeState.isExpired(t0 + 10 * 60_000L))
         assertTrue(activeState.isCurrentlyAllowedInGuest(t0 + 10 * 60_000L))
-        assertEquals(20 * 60_000L, activeState.remainingMs(t0 + 10 * 60_000L))
 
-        val expiredNow = t0 + MotoPackPreferences.GUEST_PREVIEW_DURATION_MS + 1000L
-        assertTrue(activeState.isExpired(expiredNow))
-        assertFalse(activeState.isCurrentlyAllowedInGuest(expiredNow))
-        assertEquals(0L, activeState.remainingMs(expiredNow))
+        val manyHoursLater = t0 + 24L * 60L * 60L * 1000L
+        assertFalse(activeState.isExpired(manyHoursLater))
+        assertTrue(activeState.isCurrentlyAllowedInGuest(manyHoursLater))
 
-        // Active guest shell displays countdown banner
+        // Guest shell shows Guest Mode • Unlimited banner without any countdown lock
         composeTestRule.setContent {
             MotoPackTheme(hudThemeMode = HudThemeMode.NIGHT_HUD) {
                 GuestMotoPackShell(
                     guestState = GuestSessionState(
-                        firstStartedAtMs = System.currentTimeMillis() - 5 * 60_000L,
+                        firstStartedAtMs = System.currentTimeMillis() - 12L * 60L * 60L * 1000L,
                         isActiveSession = true
                     ),
                     onExitGuestToSignIn = {},
@@ -420,39 +426,19 @@ class MotoPackNewFeaturesTest {
             }
         }
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("guest_countdown_banner").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("guest_mode_banner").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("guest_expired_lock_screen").assertDoesNotExist()
     }
 
     @Test
-    fun guestExpired_blocksAppWithGoogleSignInOverlay_andDisablesGuestButtonOnAuthScreen() {
-        val expiredTimestamp = System.currentTimeMillis() - MotoPackPreferences.GUEST_PREVIEW_DURATION_MS - 5_000L
-
-        composeTestRule.setContent {
-            MotoPackTheme(hudThemeMode = HudThemeMode.NIGHT_HUD) {
-                GuestMotoPackShell(
-                    guestState = GuestSessionState(
-                        firstStartedAtMs = expiredTimestamp,
-                        isActiveSession = true
-                    ),
-                    onExitGuestToSignIn = {},
-                    onGoogleSignInSuccess = {}
-                )
-            }
-        }
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("guest_expired_lock_screen").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("guest_lock_google_signin_button").assertIsDisplayed()
-    }
-
-    @Test
-    fun authScreen_hidesGuestButtonOnceTrialExpired() {
-        val expiredTimestamp = System.currentTimeMillis() - MotoPackPreferences.GUEST_PREVIEW_DURATION_MS - 5_000L
+    fun authScreen_alwaysAllowsContinueAsGuestWithoutTimeLimitNotice() {
+        val oldTimestamp = System.currentTimeMillis() - 12L * 60L * 60L * 1000L
         composeTestRule.setContent {
             MotoPackTheme(hudThemeMode = HudThemeMode.NIGHT_HUD) {
                 AuthScreen(
                     onAuthSuccess = {},
                     guestState = GuestSessionState(
-                        firstStartedAtMs = expiredTimestamp,
+                        firstStartedAtMs = oldTimestamp,
                         isActiveSession = false
                     ),
                     onContinueAsGuest = {}
@@ -461,7 +447,46 @@ class MotoPackNewFeaturesTest {
         }
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("google_sign_in_button").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("auth_guest_expired_notice").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("continue_as_guest_button").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("continue_as_guest_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("auth_guest_expired_notice").assertDoesNotExist()
+    }
+
+    @Test
+    fun guest_launchBikeMountRiderHudButton_opensRiderHudScreenAndExitsCleanly() {
+        composeTestRule.setContent {
+            MotoPackTheme(hudThemeMode = HudThemeMode.NIGHT_HUD) {
+                GuestMotoPackShell(
+                    guestState = GuestSessionState(
+                        firstStartedAtMs = System.currentTimeMillis() - 60_000L,
+                        isActiveSession = true
+                    ),
+                    onExitGuestToSignIn = {},
+                    onGoogleSignInSuccess = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Navigate to Events tab and trigger "Route" on Biker & Brew Passport event (matches bug report)
+        composeTestRule.onNodeWithTag("guest_nav_events").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("event_route_evt_biker_brew_kickoff").performScrollTo().performClick()
+        composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+            runCatching {
+                composeTestRule.onNodeWithTag("route_planner_open_hud_button").assertExists()
+                true
+            }.getOrDefault(false)
+        }
+
+        // Click "Launch Bike-Mount Rider HUD" -> must open RiderHudScreen instead of no-op
+        composeTestRule.onNodeWithTag("route_planner_open_hud_button").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("rider_hud_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("hud_maneuver_card").performScrollTo().assertIsDisplayed()
+
+        // Exit HUD cleanly returns to Guest Route Planner
+        composeTestRule.onNodeWithTag("hud_exit_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("route_planner_open_hud_button").performScrollTo().assertIsDisplayed()
     }
 }

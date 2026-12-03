@@ -21,28 +21,18 @@ data class RiderSettings(
     val meshRelayHops: Int = 3,
     val separationAlertKm: Double = 2.0,
     val pttAutoPlay: Boolean = true,
-    val proactiveWeatherPushEnabled: Boolean = true
+    val proactiveWeatherPushEnabled: Boolean = true,
+    val hudHapticsEnabled: Boolean = true,
+    val smartBatterySaverEnabled: Boolean = false
 )
 
 data class GuestSessionState(
     val firstStartedAtMs: Long = 0L,
     val isActiveSession: Boolean = false
 ) {
-    val hasUsedGuestTrial: Boolean get() = firstStartedAtMs > 0L
+    fun isExpired(nowMs: Long = System.currentTimeMillis()): Boolean = false
 
-    fun remainingMs(nowMs: Long = System.currentTimeMillis()): Long {
-        if (firstStartedAtMs <= 0L) return MotoPackPreferences.GUEST_PREVIEW_DURATION_MS
-        val elapsed = (nowMs - firstStartedAtMs).coerceAtLeast(0L)
-        return (MotoPackPreferences.GUEST_PREVIEW_DURATION_MS - elapsed).coerceAtLeast(0L)
-    }
-
-    fun isExpired(nowMs: Long = System.currentTimeMillis()): Boolean {
-        return firstStartedAtMs > 0L && remainingMs(nowMs) <= 0L
-    }
-
-    fun isCurrentlyAllowedInGuest(nowMs: Long = System.currentTimeMillis()): Boolean {
-        return isActiveSession && !isExpired(nowMs)
-    }
+    fun isCurrentlyAllowedInGuest(nowMs: Long = System.currentTimeMillis()): Boolean = isActiveSession
 }
 
 class MotoPackPreferences(private val context: Context) {
@@ -55,6 +45,8 @@ class MotoPackPreferences(private val context: Context) {
         val SEPARATION_ALERT_KM = doublePreferencesKey("separation_alert_km")
         val PTT_AUTO_PLAY = booleanPreferencesKey("ptt_auto_play")
         val PROACTIVE_WEATHER_PUSH_ENABLED = booleanPreferencesKey("proactive_weather_push_enabled")
+        val HUD_HAPTICS_ENABLED = booleanPreferencesKey("hud_haptics_enabled")
+        val SMART_BATTERY_SAVER_ENABLED = booleanPreferencesKey("smart_battery_saver_enabled")
         val GUEST_FIRST_STARTED_AT_MS = androidx.datastore.preferences.core.longPreferencesKey("guest_first_started_at_ms")
         val GUEST_ACTIVE_SESSION = booleanPreferencesKey("guest_active_session")
     }
@@ -71,7 +63,9 @@ class MotoPackPreferences(private val context: Context) {
             meshVpnEnabled = prefs[Keys.MESH_VPN_ENABLED] ?: false,
             separationAlertKm = prefs[Keys.SEPARATION_ALERT_KM] ?: 2.0,
             pttAutoPlay = prefs[Keys.PTT_AUTO_PLAY] ?: true,
-            proactiveWeatherPushEnabled = prefs[Keys.PROACTIVE_WEATHER_PUSH_ENABLED] ?: true
+            proactiveWeatherPushEnabled = prefs[Keys.PROACTIVE_WEATHER_PUSH_ENABLED] ?: true,
+            hudHapticsEnabled = prefs[Keys.HUD_HAPTICS_ENABLED] ?: true,
+            smartBatterySaverEnabled = prefs[Keys.SMART_BATTERY_SAVER_ENABLED] ?: false
         )
     }
 
@@ -83,25 +77,13 @@ class MotoPackPreferences(private val context: Context) {
     }
 
     suspend fun startOrResumeGuestSession(nowMs: Long = System.currentTimeMillis()): Boolean {
-        var allowed = false
         context.motoPackDataStore.edit { prefs ->
-            val firstStart = prefs[Keys.GUEST_FIRST_STARTED_AT_MS] ?: 0L
-            if (firstStart <= 0L) {
+            if ((prefs[Keys.GUEST_FIRST_STARTED_AT_MS] ?: 0L) <= 0L) {
                 prefs[Keys.GUEST_FIRST_STARTED_AT_MS] = nowMs
-                prefs[Keys.GUEST_ACTIVE_SESSION] = true
-                allowed = true
-            } else {
-                val elapsed = (nowMs - firstStart).coerceAtLeast(0L)
-                if (elapsed < GUEST_PREVIEW_DURATION_MS) {
-                    prefs[Keys.GUEST_ACTIVE_SESSION] = true
-                    allowed = true
-                } else {
-                    prefs[Keys.GUEST_ACTIVE_SESSION] = false
-                    allowed = false
-                }
             }
+            prefs[Keys.GUEST_ACTIVE_SESSION] = true
         }
-        return allowed
+        return true
     }
 
     suspend fun exitGuestPreviewToSignIn() {
@@ -142,7 +124,11 @@ class MotoPackPreferences(private val context: Context) {
         context.motoPackDataStore.edit { it[Keys.PROACTIVE_WEATHER_PUSH_ENABLED] = enabled }
     }
 
-    companion object {
-        const val GUEST_PREVIEW_DURATION_MS: Long = 30L * 60L * 1000L
+    suspend fun setHudHapticsEnabled(enabled: Boolean) {
+        context.motoPackDataStore.edit { it[Keys.HUD_HAPTICS_ENABLED] = enabled }
+    }
+
+    suspend fun setSmartBatterySaverEnabled(enabled: Boolean) {
+        context.motoPackDataStore.edit { it[Keys.SMART_BATTERY_SAVER_ENABLED] = enabled }
     }
 }

@@ -127,7 +127,7 @@ import com.google.maps.android.compose.rememberUpdatedMarkerState
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
-private const val NIGHT_HUD_MAP_STYLE = """
+internal const val NIGHT_HUD_MAP_STYLE = """
 [
   {"elementType":"geometry","stylers":[{"color":"#121821"}]},
   {"elementType":"labels.text.fill","stylers":[{"color":"#8fa3ba"}]},
@@ -709,13 +709,17 @@ fun MapRadarScreen(
                         if (activeIncomingSos.lat != null && activeIncomingSos.lng != null) {
                             TextButton(
                                 onClick = {
-                                    scope.launch {
-                                        cameraPositionState.animate(
-                                            CameraUpdateFactory.newLatLngZoom(
-                                                LatLng(activeIncomingSos.lat, activeIncomingSos.lng),
-                                                16f
-                                            )
-                                        )
+                                    if (isMapLoaded) {
+                                        scope.launch {
+                                            runCatching {
+                                                cameraPositionState.animate(
+                                                    CameraUpdateFactory.newLatLngZoom(
+                                                        LatLng(activeIncomingSos.lat, activeIncomingSos.lng),
+                                                        16f
+                                                    )
+                                                )
+                                            }
+                                        }
                                     }
                                 },
                                 colors = ButtonDefaults.textButtonColors(contentColor = Color.White),
@@ -773,10 +777,14 @@ fun MapRadarScreen(
                         Surface(
                             onClick = {
                                 onSelectRider(rider)
-                                scope.launch {
-                                    cameraPositionState.animate(
-                                        CameraUpdateFactory.newLatLngZoom(LatLng(rider.lat, rider.lng), 13.5f)
-                                    )
+                                if (isMapLoaded) {
+                                    scope.launch {
+                                        runCatching {
+                                            cameraPositionState.animate(
+                                                CameraUpdateFactory.newLatLngZoom(LatLng(rider.lat, rider.lng), 13.5f)
+                                            )
+                                        }
+                                    }
                                 }
                             },
                             shape = RoundedCornerShape(20.dp),

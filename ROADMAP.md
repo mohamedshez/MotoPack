@@ -8,15 +8,17 @@ A running record of what MotoPack does today and what comes next.
 - Each planned feature has a ready-to-paste prompt. Run one prompt at a time in AI Studio.
 - When a feature lands, tick its checklist, move it to [Implemented](#implemented) and add the date.
 
-Last updated: 16 November 2026
+Last updated: 02 December 2026
 
 ## Status at a glance
 
 | Feature | Status |
 | --- | --- |
-| Haptic turn-by-turn navigation cues | Planned |
-| Smart battery saver | Planned (manual eco mode exists) |
-| Auto-Night mode for the Rider HUD | Planned (manual night theme exists) |
+| Haptic turn-by-turn navigation cues | Implemented (with Smart Battery Saver scaling) |
+| Smart battery saver | Implemented (HUD pill + eco ride integration) |
+| Auto-Night mode for the Rider HUD | Implemented (sensor-debounced deep black & red NV) |
+| Full-screen 3D Rider HUD & Garage UI polish | Implemented (full-screen 3D map, glanceable turn card, speed limit sign) |
+| Unrestricted Guest Preview | Implemented (no 30-minute timer lockout) |
 
 ## Planned
 
@@ -173,7 +175,7 @@ Everything below is in the codebase as of the initial commit (November 2026).
 ### Accounts and platform
 
 - [x] Google Sign-In through Credential Manager
-- [x] 30-minute guest preview without an account
+- [x] Unrestricted guest preview without an account
 - [x] Firestore security rules with field-level validation, plus rules tests
 - [x] Firebase App Check (reCAPTCHA in release, debug provider in debug)
 - [x] Layout that adapts between a bottom bar on phones and a navigation rail on wider screens

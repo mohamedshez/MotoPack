@@ -121,6 +121,8 @@ fun PackHubScreen(
     onUpdateProfile: (name: String, bike: String, phone: String) -> Unit,
     onSetHudMode: (HudThemeMode) -> Unit,
     onSetEcoMode: (Boolean) -> Unit,
+    onSetHudHaptics: (Boolean) -> Unit = {},
+    onSetSmartBatterySaver: (Boolean) -> Unit = {},
     onSetManualOffline: (Boolean) -> Unit,
     onSetP2pMesh: (Boolean) -> Unit = {},
     onSetMeshVpn: (Boolean) -> Unit = {},
@@ -614,18 +616,60 @@ fun PackHubScreen(
                     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                         val modes = listOf(
                             HudThemeMode.AUTO to "Auto",
-                            HudThemeMode.DAYLIGHT to "Daylight",
-                            HudThemeMode.NIGHT_HUD to "Night HUD"
+                            HudThemeMode.DAYLIGHT to "Day",
+                            HudThemeMode.NIGHT_HUD to "Night",
+                            HudThemeMode.AUTO_NIGHT to "Auto-Night"
                         )
                         modes.forEachIndexed { idx, (mode, label) ->
                             SegmentedButton(
                                 selected = settings.hudThemeMode == mode,
                                 onClick = { onSetHudMode(mode) },
-                                shape = SegmentedButtonDefaults.itemShape(idx, modes.size)
+                                shape = SegmentedButtonDefaults.itemShape(idx, modes.size),
+                                modifier = Modifier.testTag("hud_mode_chip_${mode.name.lowercase()}")
                             ) {
                                 Text(label, maxLines = 1)
                             }
                         }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Turn-by-Turn Haptics", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Eyes-free vibration cues (2x pulse Left, long pulse Right, 3x alert Hairpin)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = settings.hudHapticsEnabled,
+                            onCheckedChange = onSetHudHaptics,
+                            modifier = Modifier.testTag("hud_haptics_switch")
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Smart Battery Saver", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Scales turn haptics to critical maneuvers, 20s GPS interval & low-power weather",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = settings.smartBatterySaverEnabled,
+                            onCheckedChange = onSetSmartBatterySaver,
+                            modifier = Modifier.testTag("smart_battery_saver_switch")
+                        )
                     }
 
                     Row(

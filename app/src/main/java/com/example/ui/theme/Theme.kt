@@ -7,15 +7,17 @@ import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 enum class HudThemeMode {
     AUTO,
     DAYLIGHT,
-    NIGHT_HUD
+    NIGHT_HUD,
+    AUTO_NIGHT
 }
 
-private val NightHudColorScheme = darkColorScheme(
+val NightHudColorScheme = darkColorScheme(
     primary = NightPrimary,
     onPrimary = NightOnPrimary,
     primaryContainer = NightSurfaceVariant,
@@ -33,10 +35,11 @@ private val NightHudColorScheme = darkColorScheme(
     surfaceVariant = NightSurfaceVariant,
     onSurfaceVariant = NightOnSurfaceVariant,
     outline = NightOutline,
-    error = NightError
+    error = NightError,
+    onError = Color.White
 )
 
-private val DaylightColorScheme = lightColorScheme(
+val DaylightColorScheme = lightColorScheme(
     primary = DayPrimary,
     onPrimary = DayOnPrimary,
     primaryContainer = DaySurfaceVariant,
@@ -54,7 +57,30 @@ private val DaylightColorScheme = lightColorScheme(
     surfaceVariant = DaySurfaceVariant,
     onSurfaceVariant = DayOnSurfaceVariant,
     outline = DayOutline,
-    error = DayError
+    error = DayError,
+    onError = Color.White
+)
+
+val AutoNightRedColorScheme = darkColorScheme(
+    primary = AutoNightPrimary,
+    onPrimary = AutoNightOnPrimary,
+    primaryContainer = AutoNightSurfaceVariant,
+    onPrimaryContainer = AutoNightOnBackground,
+    secondary = AutoNightSecondary,
+    onSecondary = AutoNightOnSecondary,
+    secondaryContainer = AutoNightSurfaceVariant,
+    onSecondaryContainer = AutoNightOnSurface,
+    tertiary = AutoNightTertiary,
+    onTertiary = AutoNightOnTertiary,
+    background = AutoNightBackground,
+    onBackground = AutoNightOnBackground,
+    surface = AutoNightSurface,
+    onSurface = AutoNightOnSurface,
+    surfaceVariant = AutoNightSurfaceVariant,
+    onSurfaceVariant = AutoNightOnSurfaceVariant,
+    outline = AutoNightOutline,
+    error = AutoNightError,
+    onError = AutoNightOnError
 )
 
 val MotoPackShapes = Shapes(
@@ -69,18 +95,37 @@ fun MotoPackTheme(
     hudThemeMode: HudThemeMode = HudThemeMode.AUTO,
     isLowBattery: Boolean = false,
     isBatteryEfficiencyMode: Boolean = false,
+    isAmbientLowLight: Boolean = false,
+    isRiderHudSurface: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val useNightHud = when (hudThemeMode) {
-        HudThemeMode.NIGHT_HUD -> true
-        HudThemeMode.DAYLIGHT -> false
-        HudThemeMode.AUTO -> isSystemInDarkTheme() || isLowBattery || isBatteryEfficiencyMode
+    val systemDark = isSystemInDarkTheme()
+    val colorScheme = when (hudThemeMode) {
+        HudThemeMode.NIGHT_HUD -> NightHudColorScheme
+        HudThemeMode.DAYLIGHT -> DaylightColorScheme
+        HudThemeMode.AUTO_NIGHT -> {
+            if (isAmbientLowLight) {
+                AutoNightRedColorScheme
+            } else if (!isRiderHudSurface && (systemDark || isLowBattery || isBatteryEfficiencyMode)) {
+                NightHudColorScheme
+            } else {
+                DaylightColorScheme
+            }
+        }
+        HudThemeMode.AUTO -> {
+            if (systemDark || isLowBattery || isBatteryEfficiencyMode) {
+                NightHudColorScheme
+            } else {
+                DaylightColorScheme
+            }
+        }
     }
 
     MaterialTheme(
-        colorScheme = if (useNightHud) NightHudColorScheme else DaylightColorScheme,
+        colorScheme = colorScheme,
         typography = MotoPackTypography,
         shapes = MotoPackShapes,
         content = content
     )
 }
+
