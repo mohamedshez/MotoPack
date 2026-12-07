@@ -6,6 +6,11 @@ frameworks, and the traps that would stop an iPhone rider and an Android rider f
 
 Written 3 December 2026, against commit `330b8d9` of the Android app. Nothing has been built for iOS yet.
 
+> **Newer information wins.** Most of the Android fixes and features this guide calls "planned" (F1 to F8, units
+> and guest mode) have since been built, some with different rules: guest mode has no time limit, and passport
+> stamping works within 0.5 km. Where this guide differs from [ROADMAP.md](../ROADMAP.md) or the shorter
+> [iOS handover guide](../IOS_HANDOVER_GUIDE.md), follow those.
+
 ## Contents
 
 1. [The project at a glance](#1-the-project-at-a-glance)

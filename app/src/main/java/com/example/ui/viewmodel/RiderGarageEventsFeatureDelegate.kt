@@ -22,6 +22,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -126,6 +127,10 @@ class RiderGarageEventsFeatureDelegate(
                     nearbyBrewStopsSummary = brewSummary
                 )
                 _scenicRouteState.value = ScenicRouteUiState.Success(bundle)
+            } catch (e: TimeoutCancellationException) {
+                _scenicRouteState.value = ScenicRouteUiState.Error(
+                    ScenicRouteSuggesterService.formatErrorMessage(e)
+                )
             } catch (_: CancellationException) {
                 if (_scenicRouteState.value is ScenicRouteUiState.Loading) {
                     _scenicRouteState.value = ScenicRouteUiState.Idle
@@ -149,14 +154,33 @@ class RiderGarageEventsFeatureDelegate(
                 location.lat,
                 location.lng
             )
-            val verified = distKm <= BikerBrewCatalog.CHECK_IN_RADIUS_KM
+            if (!BikerBrewCatalog.canStampAtDistanceKm(distKm)) {
+                emitBanner(
+                    "Get within 0.50 km of ${location.name} to stamp (currently ${String.format("%.2f", distKm)} km away).",
+                    true
+                )
+                return@launch
+            }
+            val verified = BikerBrewCatalog.isExactVerificationRangeKm(distKm)
             eventsRepository.stampPassportStop(location, brewNote, verified)
                 .onSuccess {
-                    val tag = if (verified) "GPS Verified" else "Check-in Logged"
+                    val tag = if (verified) "GPS Verified <=0.25 km" else "Within 0.50 km"
                     emitBanner("Passport Stamped (${location.passportStampCode}): ${location.name} [$tag]", false)
                 }
                 .onFailure {
                     emitBanner(it.localizedMessage ?: "Failed to save Passport stamp", true)
+                }
+        }
+    }
+
+    fun unstampPassportStop(location: BikerLocation) {
+        scope.launch {
+            eventsRepository.unstampPassportStop(location.id)
+                .onSuccess {
+                    emitBanner("Removed Passport stamp: ${location.name}", false)
+                }
+                .onFailure {
+                    emitBanner(it.localizedMessage ?: "Failed to remove Passport stamp", true)
                 }
         }
     }

@@ -4,12 +4,20 @@ import android.util.Log
 import com.example.data.remote.RiderLiveWeatherAlert
 import com.example.location.LiveGpsFix
 import com.google.firebase.Firebase
+import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.QuotaExceededException
+import com.google.firebase.ai.type.RequestTimeoutException
 import com.google.firebase.ai.type.Schema
+import com.google.firebase.ai.type.ServerException
+import com.google.firebase.ai.type.ThinkingLevel
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
+import com.google.firebase.ai.type.thinkingConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
@@ -17,6 +25,22 @@ import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 private const val SCENIC_TAG = "ScenicRouteSuggester"
+private const val SCENIC_PRIMARY_TIMEOUT_MS = 22_000L
+private const val SCENIC_FALLBACK_TIMEOUT_MS = 28_000L
+
+private val SCENIC_TRANSIENT_HTTP_REGEX = Regex("\\b(?:429|503|504)\\b")
+private val SCENIC_NON_TRANSIENT_HTTP_REGEX = Regex("\\b(?:400|401|403)\\b")
+private val SCENIC_TRANSIENT_PHRASES = listOf(
+    "unavailable",
+    "overloaded",
+    "high demand",
+    "resource exhausted",
+    "resource_exhausted",
+    "quota",
+    "rate limit",
+    "too many requests",
+    "deadline exceeded"
+)
 
 enum class ScenicStylePreference(val label: String, val promptFocus: String) {
     TWISTIES("Twisty Passes", "technical sweepers, hairpins, mountain switchbacks"),
@@ -103,9 +127,9 @@ class ScenicRouteSuggesterService {
         )
     }
 
-    private val scenicModel by lazy {
+    private fun createScenicModel(modelName: String, level: ThinkingLevel): GenerativeModel =
         Firebase.ai.generativeModel(
-            modelName = "gemini-3.5-flash-lite",
+            modelName = modelName,
             systemInstruction = content {
                 text(
                     "You are a fast motorcycle route architect. " +
@@ -114,11 +138,47 @@ class ScenicRouteSuggesterService {
             },
             generationConfig = generationConfig {
                 temperature = 0.35f
-                maxOutputTokens = 768
+                maxOutputTokens = 4096
                 responseMimeType = "application/json"
                 responseSchema = scenicSchema
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = level
+                }
             }
         )
+
+    private val primaryScenicModel by lazy {
+        createScenicModel(modelName = "gemini-4-hydrogen", level = ThinkingLevel.LOW)
+    }
+
+    private val fallbackScenicModel by lazy {
+        createScenicModel(modelName = "gemini-3.5-flash-lite", level = ThinkingLevel.MINIMAL)
+    }
+
+    private fun isTransientAiFailure(e: Exception): Boolean {
+        if (e is RequestTimeoutException || e is QuotaExceededException) {
+            return true
+        }
+        if (e is ServerException) {
+            val message = e.message.orEmpty().lowercase()
+            if ("app check" in message || SCENIC_NON_TRANSIENT_HTTP_REGEX.containsMatchIn(message)) {
+                return false
+            }
+            return SCENIC_TRANSIENT_HTTP_REGEX.containsMatchIn(message) ||
+                SCENIC_TRANSIENT_PHRASES.any { phrase -> phrase in message }
+        }
+        return false
+    }
+
+    private suspend fun streamScenicJson(model: GenerativeModel, prompt: String): String {
+        val buffer = StringBuilder()
+        model.generateContentStream(prompt).collect { chunk ->
+            val delta = chunk.text
+            if (!delta.isNullOrEmpty()) {
+                buffer.append(delta)
+            }
+        }
+        return buffer.toString()
     }
 
     suspend fun suggestScenicRoutes(
@@ -159,11 +219,31 @@ class ScenicRouteSuggesterService {
             }
         }
 
-        val response = withTimeout(30_000L) {
-            scenicModel.generateContent(prompt)
+        val rawJson = try {
+            withTimeout(SCENIC_PRIMARY_TIMEOUT_MS) {
+                streamScenicJson(primaryScenicModel, prompt)
+            }
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            Log.w(SCENIC_TAG, "Primary scenic model timed out; falling back to flash-lite", e)
+            withTimeout(SCENIC_FALLBACK_TIMEOUT_MS) {
+                streamScenicJson(fallbackScenicModel, prompt)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!isTransientAiFailure(e)) {
+                throw e
+            }
+            Log.w(SCENIC_TAG, "Primary scenic model transient error; falling back to flash-lite", e)
+            withTimeout(SCENIC_FALLBACK_TIMEOUT_MS) {
+                streamScenicJson(fallbackScenicModel, prompt)
+            }
         }
-        val rawJson = response.text
-            ?: throw IllegalStateException("AI Scenic Route model returned an empty response.")
+
+        if (rawJson.isBlank()) {
+            throw IllegalStateException("AI Scenic Route model returned an empty response.")
+        }
         val bundle = parseScenicJson(rawJson, myGpsFix)
         suggestionCache[cacheKey] = CachedScenicEntry(bundle, nowMs)
         return bundle
@@ -211,7 +291,7 @@ class ScenicRouteSuggesterService {
         }
 
         fun formatErrorMessage(e: Throwable): String = when (e) {
-            is TimeoutCancellationException -> "AI Scenic Suggester timed out after 30s. Check connection and retry."
+            is TimeoutCancellationException -> "AI Scenic Suggester timed out. Check your connection and tap retry."
             is CancellationException -> throw e
             else -> {
                 Log.e(SCENIC_TAG, "Scenic route generation failed", e)

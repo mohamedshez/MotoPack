@@ -135,6 +135,20 @@ class BikerEventsRepository(
         }
     }
 
+    suspend fun unstampPassportStop(locationId: String): Result<Unit> = runCatching {
+        val uid = requireUid()
+        val stampId = locationId.take(128)
+        db.collection("users").document(uid)
+            .collection("passport_stamps").document(stampId)
+            .delete()
+            .await()
+        Unit
+    }.onFailure {
+        if (it !is CancellationException) {
+            handleFirestoreError(it, OperationType.DELETE, "users/${auth.currentUser?.uid}/passport_stamps/$locationId")
+        }
+    }
+
     suspend fun createBikerEvent(
         activePack: RidePack?,
         creatorName: String,

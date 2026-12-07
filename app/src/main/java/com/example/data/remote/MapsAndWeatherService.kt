@@ -121,7 +121,8 @@ data class PlaceSearchSuggestion(
     val subtitle: String,
     val lat: Double,
     val lng: Double,
-    val isCuratedPass: Boolean = false
+    val isCuratedPass: Boolean = false,
+    val sourceTag: String = ""
 )
 
 // --- Retrofit DTOs for Google Routes API ---
@@ -507,6 +508,123 @@ class MotoRouteAndWeatherRepository {
         PlaceSearchSuggestion("Applecross Bealach na Bà", "Scottish Highlands NC500, UK", 57.4139, -5.7024, true)
     )
 
+    suspend fun suggestRoutePlaces(
+        query: String,
+        biasCenter: LatLng,
+        recentQueries: List<String> = emptyList(),
+        pastRoutes: List<PlaceSearchSuggestion> = emptyList(),
+        context: Context? = null
+    ): List<PlaceSearchSuggestion> = withContext(Dispatchers.IO) {
+        val trimmed = query.trim()
+        val qLower = trimmed.lowercase(Locale.ROOT)
+        val curatedCatalog = (curatedOfflineRidingRegions().map {
+            it.copy(sourceTag = "Pass")
+        } + BikerBrewCatalog.curatedLocations.map {
+            PlaceSearchSuggestion(
+                name = it.name,
+                subtitle = "${it.cityRegion} • Biker & Brew Hub",
+                lat = it.lat,
+                lng = it.lng,
+                isCuratedPass = true,
+                sourceTag = "Brew Hub"
+            )
+        }).sortedBy { s ->
+            val starts = qLower.isNotBlank() && s.name.lowercase(Locale.ROOT).startsWith(qLower)
+            val dist = haversineKm(biasCenter.latitude, biasCenter.longitude, s.lat, s.lng)
+            (if (starts) 0.0 else 10_000.0) + dist
+        }
+
+        val results = LinkedHashMap<String, PlaceSearchSuggestion>()
+
+        fun putIfUnique(item: PlaceSearchSuggestion) {
+            val key = item.name.trim().lowercase(Locale.ROOT)
+            if (key.isNotBlank()) {
+                results.putIfAbsent(key, item)
+            }
+        }
+
+        pastRoutes
+            .filter {
+                qLower.isBlank() ||
+                    it.name.lowercase(Locale.ROOT).contains(qLower) ||
+                    it.subtitle.lowercase(Locale.ROOT).contains(qLower)
+            }
+            .take(4)
+            .forEach { putIfUnique(it.copy(sourceTag = it.sourceTag.ifBlank { "Past Route" })) }
+
+        recentQueries
+            .filter { qLower.isBlank() || it.lowercase(Locale.ROOT).contains(qLower) }
+            .take(4)
+            .forEach { recent ->
+                putIfUnique(
+                    PlaceSearchSuggestion(
+                        name = recent,
+                        subtitle = "Recently searched route",
+                        lat = biasCenter.latitude,
+                        lng = biasCenter.longitude,
+                        sourceTag = "Recent"
+                    )
+                )
+            }
+
+        curatedCatalog
+            .filter {
+                qLower.isBlank() ||
+                    it.name.lowercase(Locale.ROOT).contains(qLower) ||
+                    it.subtitle.lowercase(Locale.ROOT).contains(qLower)
+            }
+            .take(6)
+            .forEach { putIfUnique(it) }
+
+        if (trimmed.length >= 2) {
+            val apiKey = validMapsApiKey()
+            if (apiKey != null) {
+                withTimeoutOrNull(2_500L) {
+                    try {
+                        val res = placesApi.searchFuelStations(
+                            apiKey = apiKey,
+                            fieldMask = "places.id,places.displayName,places.formattedAddress,places.location",
+                            request = PlacesSearchRequest(
+                                textQuery = trimmed,
+                                locationBias = PlacesLocationBias(
+                                    circle = PlacesCircle(
+                                        center = RouteLatLng(biasCenter.latitude, biasCenter.longitude),
+                                        radius = 50000.0
+                                    )
+                                ),
+                                maxResultCount = 6
+                            )
+                        )
+                        res.body()?.places.orEmpty().forEach { place ->
+                            val loc = place.location ?: return@forEach
+                            val name = place.displayName?.text?.ifBlank { null } ?: trimmed
+                            val subtitle = place.formattedAddress ?: "Places Match"
+                            putIfUnique(
+                                PlaceSearchSuggestion(
+                                    name = name,
+                                    subtitle = subtitle,
+                                    lat = loc.latitude,
+                                    lng = loc.longitude,
+                                    sourceTag = "Match"
+                                )
+                            )
+                        }
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+            if (context != null && results.size < 6) {
+                withTimeoutOrNull(2_200L) {
+                    geocodePlaces(context, trimmed).forEach { geo ->
+                        putIfUnique(geo.copy(sourceTag = "Match"))
+                    }
+                }
+            }
+        }
+
+        results.values.take(8)
+    }
+
     suspend fun computeTrafficEta(origin: LatLng, destination: LatLng): TrafficEtaResult =
         withContext(Dispatchers.IO) {
             val straightKm = haversineKm(origin.latitude, origin.longitude, destination.latitude, destination.longitude)
@@ -557,9 +675,29 @@ class MotoRouteAndWeatherRepository {
         routeName: String,
         origin: LatLng,
         destinationLabel: String,
-        destinationLatLng: LatLng? = null
+        destinationLatLng: LatLng? = null,
+        originLabel: String = "Your Location",
+        originAddressOrNull: String? = null,
+        context: Context? = null
     ): ComputedMotoRoute = withContext(Dispatchers.IO) {
         val apiKey = validMapsApiKey()
+        val resolvedCustomOrigin: LatLng? = if (
+            !originAddressOrNull.isNullOrBlank() &&
+            !originAddressOrNull.equals("Your Location", ignoreCase = true)
+        ) {
+            val matched = suggestRoutePlaces(
+                query = originAddressOrNull,
+                biasCenter = origin,
+                context = context
+            ).firstOrNull { it.sourceTag != "Recent" }
+            if (matched != null) LatLng(matched.lat, matched.lng) else null
+        } else {
+            null
+        }
+        val effectiveOrigin = resolvedCustomOrigin ?: origin
+        val effectiveOriginLabel = originLabel.trim().ifBlank {
+            String.format(Locale.US, "%.3f, %.3f", effectiveOrigin.latitude, effectiveOrigin.longitude)
+        }
         var points: List<LatLng> = emptyList()
         var encodedPoly = ""
         var distKm = 0.0
@@ -571,13 +709,18 @@ class MotoRouteAndWeatherRepository {
 
         if (apiKey != null) {
             try {
+                val originWaypoint = if (resolvedCustomOrigin == null && !originAddressOrNull.isNullOrBlank() && !originAddressOrNull.equals("Your Location", ignoreCase = true)) {
+                    RouteWaypoint(address = originAddressOrNull)
+                } else {
+                    RouteWaypoint(location = RouteLocation(RouteLatLng(effectiveOrigin.latitude, effectiveOrigin.longitude)))
+                }
                 val destWaypoint = if (destinationLatLng != null) {
                     RouteWaypoint(location = RouteLocation(RouteLatLng(destinationLatLng.latitude, destinationLatLng.longitude)))
                 } else {
                     RouteWaypoint(address = destinationLabel)
                 }
                 val req = ComputeRoutesRequest(
-                    origin = RouteWaypoint(location = RouteLocation(RouteLatLng(origin.latitude, origin.longitude))),
+                    origin = originWaypoint,
                     destination = destWaypoint,
                     travelMode = "DRIVE",
                     routingPreference = "TRAFFIC_AWARE"
@@ -627,8 +770,8 @@ class MotoRouteAndWeatherRepository {
         }
 
         if (points.isEmpty()) {
-            val dest = destinationLatLng ?: resolveFallbackDestination(origin, destinationLabel)
-            points = buildCurvedMotorcyclePath(origin, dest, steps = 16)
+            val dest = destinationLatLng ?: resolveFallbackDestination(effectiveOrigin, destinationLabel)
+            points = buildCurvedMotorcyclePath(effectiveOrigin, dest, steps = 16)
             encodedPoly = PolyUtil.encode(points)
             distKm = computePathDistanceKm(points)
             durMin = ((distKm / 58.0) * 60.0).toInt().coerceAtLeast(5)
@@ -655,7 +798,7 @@ class MotoRouteAndWeatherRepository {
                     ?: buildFallbackFuelStations(points, midpoint, distKm)
             }
             val wxDeferred = async {
-                withTimeoutOrNull(5_500L) { fetchWeatherAlongRoute(origin, midpoint, endPoint, destinationLabel) }
+                withTimeoutOrNull(5_500L) { fetchWeatherAlongRoute(effectiveOrigin, midpoint, endPoint, destinationLabel) }
                     ?: listOf(fallbackWeather("Start"), fallbackWeather("Midpoint / Pass"), fallbackWeather(destinationLabel.take(24)))
             }
             Triple(elevDeferred.await(), fuelDeferred.await(), wxDeferred.await())
@@ -665,7 +808,7 @@ class MotoRouteAndWeatherRepository {
 
         ComputedMotoRoute(
             routeName = routeName.ifBlank { destinationLabel },
-            originLabel = String.format("%.3f, %.3f", origin.latitude, origin.longitude),
+            originLabel = effectiveOriginLabel,
             destinationLabel = destinationLabel,
             points = points,
             encodedPolyline = encodedPoly,

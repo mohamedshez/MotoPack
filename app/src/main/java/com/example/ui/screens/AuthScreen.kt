@@ -238,39 +238,20 @@ fun AuthScreen(
                     }
                 }
 
-                val isGuestExpired = guestState.isExpired()
-                if (isGuestExpired) {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("auth_guest_expired_notice")
-                    ) {
-                        Text(
-                            text = "30-minute Guest Preview completed. Please sign in with Google to continue.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(12.dp)
-                        )
-                    }
-                } else {
-                    OutlinedButton(
-                        onClick = onContinueAsGuest,
-                        enabled = !isLoading,
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(52.dp)
-                            .testTag("continue_as_guest_button")
-                    ) {
-                        Text(
-                            text = stringResource(R.string.continue_as_guest),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
+                OutlinedButton(
+                    onClick = onContinueAsGuest,
+                    enabled = !isLoading,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .testTag("continue_as_guest_button")
+                ) {
+                    Text(
+                        text = stringResource(R.string.continue_as_guest),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))

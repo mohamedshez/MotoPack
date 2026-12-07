@@ -77,6 +77,7 @@ import com.example.data.local.GuestSessionState
 import com.example.data.local.MotoPackDatabase
 import com.example.data.local.MotoPackPreferences
 import com.example.data.local.OfflineMapAreaManager
+import com.example.data.local.RiderSettings
 import com.example.data.remote.MotoRouteAndWeatherRepository
 import com.example.data.repository.MotoPackRepository
 import com.example.export.TripReportExporter
@@ -84,16 +85,17 @@ import com.example.location.DeviceTelemetryMonitor
 import com.example.location.MotoPackNotificationHelper
 import com.example.location.RideTrackingService
 import com.example.location.RouteWeatherPushService
+import com.example.ui.screens.AiCopilotBottomSheet
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.ChallengesScreen
 import com.example.ui.screens.EventsAndPassportScreen
 import com.example.ui.screens.GarageScreen
-import com.example.ui.screens.GuestExpiredLockOverlay
 import com.example.ui.screens.GuestMotoPackShell
 import com.example.ui.screens.MapRadarScreen
 import com.example.ui.screens.OfflineMapsScreen
 import com.example.ui.screens.PackHubScreen
 import com.example.ui.screens.RiderHudScreen
+import com.example.ui.screens.RiderQuickSettingsSheet
 import com.example.ui.screens.RoutePlannerScreen
 import com.example.ui.screens.TripSummaryDashboardSheet
 import com.example.ui.theme.MotoPackTheme
@@ -188,6 +190,10 @@ fun MotoPackRoot() {
         .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
     val guestState by preferences.guestSessionFlow
         .collectAsStateWithLifecycle(initialValue = GuestSessionState())
+    val guestSettings by preferences.settingsFlow
+        .collectAsStateWithLifecycle(initialValue = RiderSettings())
+    val guestRecentSearches by preferences.recentRouteSearchesFlow
+        .collectAsStateWithLifecycle(initialValue = emptyList())
 
     LaunchedEffect(Unit) {
         MotoPackNotificationHelper.ensureChannels(context)
@@ -202,39 +208,36 @@ fun MotoPackRoot() {
 
     val user = currentUser
     if (user == null) {
-        MotoPackTheme {
-            when {
-                guestState.isExpired() -> {
-                    GuestExpiredLockOverlay(
-                        onGoogleSignInSuccess = {
-                            scope.launch { preferences.exitGuestPreviewToSignIn() }
+        MotoPackTheme(
+            hudThemeMode = guestSettings.hudThemeMode,
+            isBatteryEfficiencyMode = guestSettings.ecoRideMode || guestSettings.smartBatterySaverEnabled,
+            largeFontMode = guestSettings.largeFontMode
+        ) {
+            if (guestState.isCurrentlyAllowedInGuest()) {
+                GuestMotoPackShell(
+                    guestState = guestState,
+                    onExitGuestToSignIn = {
+                        scope.launch { preferences.exitGuestPreviewToSignIn() }
+                    },
+                    onGoogleSignInSuccess = {
+                        scope.launch { preferences.exitGuestPreviewToSignIn() }
+                    },
+                    preferences = preferences,
+                    guestSettings = guestSettings,
+                    recentRouteSearches = guestRecentSearches
+                )
+            } else {
+                AuthScreen(
+                    onAuthSuccess = {
+                        scope.launch { preferences.exitGuestPreviewToSignIn() }
+                    },
+                    guestState = guestState,
+                    onContinueAsGuest = {
+                        scope.launch {
+                            preferences.startOrResumeGuestSession()
                         }
-                    )
-                }
-                guestState.isCurrentlyAllowedInGuest() -> {
-                    GuestMotoPackShell(
-                        guestState = guestState,
-                        onExitGuestToSignIn = {
-                            scope.launch { preferences.exitGuestPreviewToSignIn() }
-                        },
-                        onGoogleSignInSuccess = {
-                            scope.launch { preferences.exitGuestPreviewToSignIn() }
-                        }
-                    )
-                }
-                else -> {
-                    AuthScreen(
-                        onAuthSuccess = {
-                            scope.launch { preferences.exitGuestPreviewToSignIn() }
-                        },
-                        guestState = guestState,
-                        onContinueAsGuest = {
-                            scope.launch {
-                                preferences.startOrResumeGuestSession()
-                            }
-                        }
-                    )
-                }
+                    }
+                )
             }
         }
     } else {
@@ -287,6 +290,8 @@ private fun AuthenticatedMotoPackShell(
 
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val batteryState by viewModel.batteryState.collectAsStateWithLifecycle()
+    val ambientLightState by viewModel.ambientLightState.collectAsStateWithLifecycle()
+    val isSmartBatterySaverActive by viewModel.isSmartBatterySaverActive.collectAsStateWithLifecycle()
     val isEffectiveOffline by viewModel.isEffectiveOffline.collectAsStateWithLifecycle()
     val pendingBreadcrumbCount by viewModel.pendingBreadcrumbCount.collectAsStateWithLifecycle()
     val hasLocationPermission by viewModel.hasLocationPermission.collectAsStateWithLifecycle()
@@ -339,6 +344,9 @@ private fun AuthenticatedMotoPackShell(
     val scenicRouteState by viewModel.scenicRouteState.collectAsStateWithLifecycle()
     val proactiveWeatherAlert by viewModel.proactiveWeatherAlert.collectAsStateWithLifecycle()
     val isScanningRouteWeather by viewModel.isScanningRouteWeather.collectAsStateWithLifecycle()
+    val recentRouteSearches by viewModel.recentRouteSearches.collectAsStateWithLifecycle()
+    var showQuickSettingsSheet by remember { mutableStateOf(false) }
+    var showRouteAiSheet by remember { mutableStateOf(false) }
     val uiScope = rememberCoroutineScope()
 
     val savePdfLauncher = rememberLauncherForActivityResult(
@@ -462,12 +470,12 @@ private fun AuthenticatedMotoPackShell(
         }
     }
 
-    LaunchedEffect(isRideTrackingActive, hasLocationPermission, activePack?.name, settings.ecoRideMode) {
+    LaunchedEffect(isRideTrackingActive, hasLocationPermission, activePack?.name, isSmartBatterySaverActive) {
         if (isRideTrackingActive && hasLocationPermission) {
             RideTrackingService.start(
                 context = context,
                 packName = activePack?.name ?: "Solo Convoy",
-                ecoMode = settings.ecoRideMode
+                ecoMode = isSmartBatterySaverActive
             )
         } else {
             RideTrackingService.stop(context)
@@ -478,14 +486,14 @@ private fun AuthenticatedMotoPackShell(
         plannedRoute?.routeName,
         settings.proactiveWeatherPushEnabled,
         isEffectiveOffline,
-        settings.ecoRideMode
+        isSmartBatterySaverActive
     ) {
         val route = plannedRoute
         if (route != null && settings.proactiveWeatherPushEnabled && !isEffectiveOffline) {
             RouteWeatherPushService.startOrUpdate(
                 context = context,
                 routeName = route.routeName,
-                ecoMode = settings.ecoRideMode,
+                ecoMode = isSmartBatterySaverActive,
                 scanNow = false
             )
         } else {
@@ -523,7 +531,10 @@ private fun AuthenticatedMotoPackShell(
     MotoPackTheme(
         hudThemeMode = settings.hudThemeMode,
         isLowBattery = batteryState.percent <= 20,
-        isBatteryEfficiencyMode = settings.ecoRideMode
+        isBatteryEfficiencyMode = settings.ecoRideMode || settings.smartBatterySaverEnabled,
+        isAmbientLowLight = ambientLightState.isLowLightNight,
+        isRiderHudSurface = isInRiderHud,
+        largeFontMode = settings.largeFontMode
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val useNavigationRail = maxWidth >= 600.dp
@@ -685,7 +696,9 @@ private fun AuthenticatedMotoPackShell(
                                     onStopAndSendPttRecording = { viewModel.stopAndSendPttRecording("") },
                                     onCancelPttRecording = viewModel::cancelPttRecording,
                                     onTogglePlayVoice = viewModel::togglePlayVoiceMessage,
-                                    onTogglePttAutoPlay = viewModel::setPttAutoPlay
+                                    onTogglePttAutoPlay = viewModel::setPttAutoPlay,
+                                    units = settings.units,
+                                    onOpenQuickSettings = { showQuickSettingsSheet = true }
                                 )
                             }
 
@@ -734,7 +747,23 @@ private fun AuthenticatedMotoPackShell(
                                     onScanRouteWeatherNow = { viewModel.scanPlannedRouteWeatherNow(forcePushAlert = true) },
                                     onApplyWeatherSuggestedStop = viewModel::applyWeatherSuggestedStop,
                                     onApplyWeatherSuggestedDetour = viewModel::applyWeatherSuggestedDetour,
-                                    onDismissProactiveWeatherAlert = viewModel::dismissProactiveWeatherAlert
+                                    onDismissProactiveWeatherAlert = viewModel::dismissProactiveWeatherAlert,
+                                    hasLocationPermission = hasLocationPermission,
+                                    hasRealGpsFix = hasRealGpsFix,
+                                    recentRouteSearches = recentRouteSearches,
+                                    onSuggestRoutes = viewModel::searchRouteSuggestions,
+                                    onPlanRouteWithOrigin = { originLabel, originLatLng, routeName, destinationLabel, destLatLng ->
+                                        viewModel.planRoute(
+                                            routeName = routeName,
+                                            destinationLabel = destinationLabel,
+                                            destinationLatLng = destLatLng,
+                                            originLabel = originLabel,
+                                            originLatLng = originLatLng
+                                        )
+                                    },
+                                    onOpenQuickSettings = { showQuickSettingsSheet = true },
+                                    onOpenAiCopilot = { showRouteAiSheet = true },
+                                    units = settings.units
                                 )
                             }
 
@@ -767,7 +796,9 @@ private fun AuthenticatedMotoPackShell(
                                     onRouteToDestination = { name, label, coords ->
                                         viewModel.planRoute(name, label, coords)
                                         navigateTopLevel(RoutePlannerRoute)
-                                    }
+                                    },
+                                    onUnstampLocation = viewModel::unstampPassportStop,
+                                    units = settings.units
                                 )
                             }
 
@@ -782,7 +813,8 @@ private fun AuthenticatedMotoPackShell(
                                     onAddReminder = viewModel::addMaintenanceReminder,
                                     onLogServiceDone = viewModel::completeServiceAndLogHistory,
                                     onDeleteReminder = viewModel::deleteMaintenanceReminder,
-                                    onDeleteServiceLog = viewModel::deleteServiceLog
+                                    onDeleteServiceLog = viewModel::deleteServiceLog,
+                                    units = settings.units
                                 )
                             }
 
@@ -802,12 +834,17 @@ private fun AuthenticatedMotoPackShell(
                                     hudVoiceEnabled = hudVoiceEnabled,
                                     isSosActive = isSosActive,
                                     sosLastBroadcastMs = sosLastBroadcastMs,
+                                    hudHapticsEnabled = settings.hudHapticsEnabled,
+                                    smartBatterySaverActive = isSmartBatterySaverActive,
+                                    ambientLightState = ambientLightState,
                                     pttRecordingState = pttRecordingState,
                                     onStartPttRecording = { viewModel.startPttRecording("") },
                                     onStopAndSendPttRecording = { viewModel.stopAndSendPttRecording("") },
                                     onCancelPttRecording = viewModel::cancelPttRecording,
                                     onToggleVoice = viewModel::toggleHudVoice,
+                                    onToggleHaptics = viewModel::setHudHapticsEnabled,
                                     onToggleEcoMode = viewModel::setEcoRideMode,
+                                    onToggleSmartBatterySaver = viewModel::setSmartBatterySaverEnabled,
                                     onSetHudThemeMode = viewModel::setHudThemeMode,
                                     onStepDelta = viewModel::advanceHudStep,
                                     onResetAutoStep = viewModel::resetHudStepAuto,
@@ -820,7 +857,10 @@ private fun AuthenticatedMotoPackShell(
                                     onRunSmartScan = viewModel::refreshSmartHudCallout,
                                     onTriggerSos = viewModel::triggerEmergencySos,
                                     onStandDownSos = viewModel::standDownEmergencySos,
-                                    onExitHud = { navController.popBackStack() }
+                                    onExitHud = { navController.popBackStack() },
+                                    plannedRoute = plannedRoute,
+                                    offlineTileProvider = offlineTileProvider,
+                                    units = settings.units
                                 )
                             }
 
@@ -856,6 +896,8 @@ private fun AuthenticatedMotoPackShell(
                                     onUpdateProfile = viewModel::updateRiderProfile,
                                     onSetHudMode = viewModel::setHudThemeMode,
                                     onSetEcoMode = viewModel::setEcoRideMode,
+                                    onSetHudHaptics = viewModel::setHudHapticsEnabled,
+                                    onSetSmartBatterySaver = viewModel::setSmartBatterySaverEnabled,
                                     onSetManualOffline = viewModel::setManualOfflineMode,
                                     onSetP2pMesh = { enabled ->
                                         if (enabled && !viewModel.hasRequiredP2pPermissions()) {
@@ -891,7 +933,12 @@ private fun AuthenticatedMotoPackShell(
                                             launchSingleTop = true
                                         }
                                     },
-                                    onSignOut = onSignOut
+                                    onSignOut = onSignOut,
+                                    onSetLargeFontMode = viewModel::setLargeFontMode,
+                                    onSetSpeedUnit = viewModel::setSpeedUnit,
+                                    onSetDistanceUnit = viewModel::setDistanceUnit,
+                                    onSetTemperatureUnit = viewModel::setTemperatureUnit,
+                                    units = settings.units
                                 )
                             }
 
@@ -951,6 +998,32 @@ private fun AuthenticatedMotoPackShell(
                         }
                     },
                     onDismiss = viewModel::dismissTripSummary
+                )
+            }
+
+            if (showQuickSettingsSheet) {
+                RiderQuickSettingsSheet(
+                    settings = settings,
+                    onSetLargeFontMode = viewModel::setLargeFontMode,
+                    onSetSpeedUnit = viewModel::setSpeedUnit,
+                    onSetDistanceUnit = viewModel::setDistanceUnit,
+                    onSetTemperatureUnit = viewModel::setTemperatureUnit,
+                    onSetHudThemeMode = viewModel::setHudThemeMode,
+                    onSetHudHaptics = viewModel::setHudHapticsEnabled,
+                    onSetSmartBatterySaver = viewModel::setSmartBatterySaverEnabled,
+                    onDismiss = { showQuickSettingsSheet = false }
+                )
+            }
+
+            if (showRouteAiSheet) {
+                AiCopilotBottomSheet(
+                    weatherAlert = liveWeatherAlert,
+                    briefingState = aiBriefingState,
+                    copilotState = aiCopilotState,
+                    units = settings.units,
+                    onRunBriefing = viewModel::runAiSafetyBriefing,
+                    onAskQuestion = viewModel::askAiCopilot,
+                    onDismiss = { showRouteAiSheet = false }
                 )
             }
         }

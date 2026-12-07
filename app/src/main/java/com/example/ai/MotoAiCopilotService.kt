@@ -5,18 +5,42 @@ import com.example.data.model.DecryptedRiderState
 import com.example.data.remote.ComputedMotoRoute
 import com.example.data.remote.RiderLiveWeatherAlert
 import com.google.firebase.Firebase
+import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.QuotaExceededException
+import com.google.firebase.ai.type.RequestTimeoutException
 import com.google.firebase.ai.type.Schema
+import com.google.firebase.ai.type.ServerException
+import com.google.firebase.ai.type.ThinkingLevel
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
+import com.google.firebase.ai.type.thinkingConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 
 private const val TAG = "MotoAiCopilot"
+private const val PRIMARY_TIMEOUT_MS = 25_000L
+private const val FALLBACK_TIMEOUT_MS = 35_000L
+
+private val TRANSIENT_HTTP_REGEX = Regex("\\b(?:429|503|504)\\b")
+private val NON_TRANSIENT_HTTP_REGEX = Regex("\\b(?:400|401|403)\\b")
+private val TRANSIENT_PHRASES = listOf(
+    "unavailable",
+    "overloaded",
+    "high demand",
+    "resource exhausted",
+    "resource_exhausted",
+    "quota",
+    "rate limit",
+    "too many requests",
+    "deadline exceeded"
+)
 
 data class AiSafetyBriefing(
     val riskLevel: String, // "LOW", "MODERATE", "HIGH"
@@ -56,18 +80,31 @@ sealed interface SmartHudUiState {
 
 class MotoAiCopilotService {
 
-    private val chatModel by lazy {
+    private fun createChatModel(modelName: String, level: ThinkingLevel): GenerativeModel =
         Firebase.ai.generativeModel(
-            modelName = "gemini-3.8-flash",
+            modelName = modelName,
             systemInstruction = content {
                 text(
-                    "You are MotoPack Copilot, an expert motorcycle convoy strategist and safety advisor. " +
-                        "Give concise, practical, road-tested advice for motorcycle riders on asphalt and mountain passes. " +
-                        "Always factor in real-time weather (rain grip, hydroplaning, crosswind lean angles), rider spacing, " +
-                        "fuel range, elevation climbs, and phone battery conservation."
+                    "You are Moto AI, a helpful, friendly riding assistant. " +
+                        "Answer any question clearly in plain language — routes, weather, road hazards, motorcycle maintenance, riding gear, fuel stops, or general riding help. " +
+                        "Keep answers concise and easy to read on a phone or hear over a helmet headset."
                 )
+            },
+            generationConfig = generationConfig {
+                temperature = 0.4f
+                maxOutputTokens = 2048
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = level
+                }
             }
         )
+
+    private val primaryChatModel by lazy {
+        createChatModel(modelName = "gemini-4-hydrogen", level = ThinkingLevel.LOW)
+    }
+
+    private val fallbackChatModel by lazy {
+        createChatModel(modelName = "gemini-3.5-flash-lite", level = ThinkingLevel.MINIMAL)
     }
 
     private val briefingSchema by lazy {
@@ -91,15 +128,25 @@ class MotoAiCopilotService {
         )
     }
 
-    private val briefingModel by lazy {
+    private fun createBriefingModel(modelName: String, level: ThinkingLevel): GenerativeModel =
         Firebase.ai.generativeModel(
-            modelName = "gemini-3.8-flash",
+            modelName = modelName,
             generationConfig = generationConfig {
-                maxOutputTokens = 512
+                maxOutputTokens = 4096
                 responseMimeType = "application/json"
                 responseSchema = briefingSchema
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = level
+                }
             }
         )
+
+    private val primaryBriefingModel by lazy {
+        createBriefingModel(modelName = "gemini-4-hydrogen", level = ThinkingLevel.LOW)
+    }
+
+    private val fallbackBriefingModel by lazy {
+        createBriefingModel(modelName = "gemini-3.5-flash-lite", level = ThinkingLevel.MINIMAL)
     }
 
     private val hudCalloutSchema by lazy {
@@ -128,11 +175,50 @@ class MotoAiCopilotService {
             modelName = "gemini-3.5-flash-lite",
             generationConfig = generationConfig {
                 temperature = 0.3f
-                maxOutputTokens = 256
+                maxOutputTokens = 2048
                 responseMimeType = "application/json"
                 responseSchema = hudCalloutSchema
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.MINIMAL
+                }
             }
         )
+    }
+
+    private fun isTransientAiFailure(e: Exception): Boolean {
+        if (e is RequestTimeoutException || e is QuotaExceededException) {
+            return true
+        }
+        if (e is ServerException) {
+            val message = e.message.orEmpty().lowercase()
+            if ("app check" in message || NON_TRANSIENT_HTTP_REGEX.containsMatchIn(message)) {
+                return false
+            }
+            return TRANSIENT_HTTP_REGEX.containsMatchIn(message) ||
+                TRANSIENT_PHRASES.any { phrase -> phrase in message }
+        }
+        return false
+    }
+
+    private suspend fun <T> runWithFallback(
+        primary: GenerativeModel,
+        fallback: GenerativeModel,
+        block: suspend (GenerativeModel) -> T
+    ): T {
+        try {
+            return withTimeout(PRIMARY_TIMEOUT_MS) { block(primary) }
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            Log.w(TAG, "Primary AI model timed out; falling back to flash-lite", e)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!isTransientAiFailure(e)) {
+                throw e
+            }
+            Log.w(TAG, "Primary AI model hit transient error; falling back to flash-lite", e)
+        }
+        return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback) }
     }
 
     suspend fun generateSafetyBriefing(
@@ -151,12 +237,28 @@ class MotoAiCopilotService {
             isOffline = isOffline
         )
 
-        val response = withTimeout(60_000L) {
-            briefingModel.generateContent(prompt)
+        val rawJson = runWithFallback(
+            primary = primaryBriefingModel,
+            fallback = fallbackBriefingModel
+        ) { model ->
+            val buffer = StringBuilder()
+            model.generateContentStream(prompt).collect { chunk ->
+                val piece = chunk.text
+                if (!piece.isNullOrEmpty()) {
+                    buffer.append(piece)
+                }
+            }
+            buffer.toString()
         }
-        val rawJson = response.text
-            ?: throw IllegalStateException("AI briefing model returned an empty response.")
-        val json = JSONObject(rawJson)
+        if (rawJson.isBlank()) {
+            throw IllegalStateException("AI briefing model returned an empty response.")
+        }
+        val cleaned = rawJson.trim()
+            .removePrefix("```json")
+            .removePrefix("```")
+            .removeSuffix("```")
+            .trim()
+        val json = JSONObject(cleaned)
         val adviceArr = json.getJSONArray("tacticalAdvice")
         val adviceList = (0 until adviceArr.length()).map { adviceArr.getString(it) }
 
@@ -198,7 +300,7 @@ class MotoAiCopilotService {
                 appendLine("Active Turn-by-Turn Route: None selected")
             }
         }
-        val response = withTimeout(30_000L) {
+        val response = withTimeout(20_000L) {
             hudCalloutModel.generateContent(hudSpecific)
         }
         val rawJson = response.text
@@ -221,7 +323,6 @@ class MotoAiCopilotService {
         isOffline: Boolean
     ): Flow<AiCopilotUiState> = flow {
         emit(AiCopilotUiState.Loading)
-        val accumulated = StringBuilder()
         try {
             val prompt = buildContextPrompt(
                 userQuestion = question,
@@ -231,23 +332,28 @@ class MotoAiCopilotService {
                 plannedRoute = plannedRoute,
                 isOffline = isOffline
             )
-            withTimeout(60_000L) {
-                chatModel.generateContentStream(prompt).collect { chunk ->
+            val fullText = runWithFallback(
+                primary = primaryChatModel,
+                fallback = fallbackChatModel
+            ) { model ->
+                val accumulated = StringBuilder()
+                model.generateContentStream(prompt).collect { chunk ->
                     val piece = chunk.text.orEmpty()
                     if (piece.isNotEmpty()) {
                         accumulated.append(piece)
                         emit(AiCopilotUiState.Streaming(accumulated.toString()))
                     }
                 }
+                accumulated.toString()
             }
-            if (accumulated.isNotBlank()) {
-                emit(AiCopilotUiState.Success(accumulated.toString()))
+            if (fullText.isNotBlank()) {
+                emit(AiCopilotUiState.Success(fullText))
             } else {
-                emit(AiCopilotUiState.Error("Gemini returned an empty response."))
+                emit(AiCopilotUiState.Error("AI returned an empty response."))
             }
         } catch (e: TimeoutCancellationException) {
             Log.e(TAG, "AI Copilot streaming timed out", e)
-            emit(AiCopilotUiState.Error("AI response timed out after 60 seconds. Please retry."))
+            emit(AiCopilotUiState.Error("AI response timed out. Please try again."))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

@@ -30,8 +30,7 @@
     <string name="action_save_pdf">Save PDF</string>
     <string name="action_share_report">Share Report</string>
     <string name="biker_brew_passport_title">Biker &amp; Brew Passport</string>
-    <string name="continue_as_guest">Continue as Guest (30m Preview)</string>
-    <string name="guest_expired_title">30-Minute Guest Preview Ended</string>
+    <string name="continue_as_guest">Continue as Guest</string>
     <string name="proactive_weather_title">Proactive Route Weather Shield</string>
     <string name="proactive_weather_channel_name">Proactive Route Weather Alerts</string>
     <string name="action_scan_weather_ahead">Scan Route Ahead</string>

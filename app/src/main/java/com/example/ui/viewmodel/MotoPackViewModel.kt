@@ -53,15 +53,19 @@ import com.example.data.remote.ElevationSample
 import com.example.data.remote.FuelStationStop
 import com.example.data.remote.MotoRouteAndWeatherRepository
 import com.example.data.remote.OpenWeatherRepository
+import com.example.data.remote.PlaceSearchSuggestion
 import com.example.data.remote.RiderLiveWeatherAlert
 import com.example.data.remote.RouteNavigationStep
 import com.example.data.remote.RouteWeatherWarning
 import com.example.data.repository.BikerEventsRepository
 import com.example.data.repository.GarageRepository
 import com.example.data.repository.MotoPackRepository
+import com.example.location.AmbientLightState
 import com.example.location.DeviceBatteryState
 import com.example.location.DeviceTelemetryMonitor
+import com.example.location.HapticIntensity
 import com.example.location.LiveGpsFix
+import com.example.location.TurnHapticFeedbackManager
 import com.example.mesh.MeshIncomingEvent
 import com.example.mesh.MeshMessageBody
 import com.example.mesh.MeshTelemetryBody
@@ -71,6 +75,9 @@ import com.example.mesh.P2pMeshUiState
 import com.example.mesh.PackP2pMeshManager
 import com.example.ui.screens.buildEstimatedTripElevationSamples
 import com.example.ui.theme.HudThemeMode
+import com.example.util.DistanceUnit
+import com.example.util.SpeedUnit
+import com.example.util.TemperatureUnit
 import com.example.weather.ProactiveRouteWeatherAlert
 import com.example.weather.ProactiveRouteWeatherEngine
 import com.example.weather.RouteWeatherActionBus
@@ -146,7 +153,9 @@ data class HudNavigationUiState(
     val remainingRouteKm: Double = 0.0,
     val remainingEtaMin: Int = 0,
     val nextFuelStopLabel: String? = null,
-    val smartAdvisories: List<HudSmartAdvisory> = emptyList()
+    val smartAdvisories: List<HudSmartAdvisory> = emptyList(),
+    val isOffRoute: Boolean = false,
+    val offRouteDistanceMeters: Int = 0
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -180,8 +189,18 @@ class MotoPackViewModel(
     val settings: StateFlow<RiderSettings> = preferences.settingsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), RiderSettings())
 
+    val recentRouteSearches: StateFlow<List<String>> = preferences.recentRouteSearchesFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
     val batteryState: StateFlow<DeviceBatteryState> = telemetryMonitor.observeBatteryState()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), DeviceBatteryState())
+
+    val ambientLightState: StateFlow<AmbientLightState> = telemetryMonitor.observeAmbientLightLux()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), AmbientLightState())
+
+    val isSmartBatterySaverActive: StateFlow<Boolean> = combine(settings, batteryState) { s, batt ->
+        s.smartBatterySaverEnabled || s.ecoRideMode || (batt.percent <= 20 && !batt.isCharging)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), false)
 
     val networkConnected: StateFlow<Boolean> = telemetryMonitor.observeNetworkConnected()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), true)
@@ -738,6 +757,16 @@ class MotoPackViewModel(
         observeDeadZoneAutoActivation()
         observeProactiveRouteWeather()
         observeWeatherNotificationActions()
+        viewModelScope.launch {
+            combine(_plannedRoute, _hudStepOverrideIndex) { route, overrideIdx ->
+                route to overrideIdx
+            }.collect { (route, overrideIdx) ->
+                TurnHapticFeedbackManager.updateActiveNavigation(
+                    route = route,
+                    manualStepOverrideIndex = overrideIdx
+                )
+            }
+        }
     }
 
     fun onLocationPermissionResult(granted: Boolean) {
@@ -748,11 +777,11 @@ class MotoPackViewModel(
         viewModelScope.launch {
             combine(
                 _hasLocationPermission,
-                settings.map { it.ecoRideMode }.distinctUntilChanged(),
+                settings.map { it.ecoRideMode || it.smartBatterySaverEnabled }.distinctUntilChanged(),
                 batteryState.map { it.percent <= 20 }.distinctUntilChanged(),
                 _isSosActive
-            ) { granted, ecoSetting, lowBatt, sosActive ->
-                granted to (!sosActive && (ecoSetting || lowBatt))
+            ) { granted, ecoOrSaverSetting, lowBatt, sosActive ->
+                granted to (!sosActive && (ecoOrSaverSetting || lowBatt))
             }.distinctUntilChanged().flatMapLatest { (granted, useEco) ->
                 if (!granted) flowOf(null) else telemetryMonitor.observeLocationFixes(useEco)
             }.collect { fix ->
@@ -1366,16 +1395,61 @@ class MotoPackViewModel(
         viewModelScope.launch { preferences.setPttAutoPlay(enabled) }
     }
 
-    fun planRoute(routeName: String, destinationLabel: String, destinationLatLng: LatLng? = null) {
+    suspend fun searchRouteSuggestions(query: String): List<PlaceSearchSuggestion> {
+        val fix = _myGpsFix.value
+        val savedPast = savedOfflineRoutes.value.map { saved ->
+            PlaceSearchSuggestion(
+                name = saved.destinationLabel.ifBlank { saved.name },
+                subtitle = "${saved.originLabel} -> ${saved.name}",
+                lat = fix.lat,
+                lng = fix.lng,
+                sourceTag = "Past Route"
+            )
+        }
+        val tripPast = userTrips.value.map { trip ->
+            PlaceSearchSuggestion(
+                name = trip.title,
+                subtitle = String.format(java.util.Locale.US, "Past ride • %.0f km", trip.distanceKm),
+                lat = trip.endLat,
+                lng = trip.endLng,
+                sourceTag = "Past Route"
+            )
+        }
+        return routeRepository.suggestRoutePlaces(
+            query = query,
+            biasCenter = LatLng(fix.lat, fix.lng),
+            recentQueries = recentRouteSearches.value,
+            pastRoutes = savedPast + tripPast,
+            context = appContext
+        )
+    }
+
+    fun planRoute(
+        routeName: String,
+        destinationLabel: String,
+        destinationLatLng: LatLng? = null,
+        originLabel: String = "Your Location",
+        originLatLng: LatLng? = null
+    ) {
         viewModelScope.launch {
             _isPlanningRoute.value = true
             val my = _myGpsFix.value
+            val useCustomOrigin = originLabel.isNotBlank() &&
+                !originLabel.equals("Your Location", ignoreCase = true)
+            val resolvedOrigin = originLatLng ?: LatLng(my.lat, my.lng)
             val computed = routeRepository.planMotorcycleRoute(
                 routeName = routeName,
-                origin = LatLng(my.lat, my.lng),
+                origin = resolvedOrigin,
                 destinationLabel = destinationLabel,
-                destinationLatLng = destinationLatLng
+                destinationLatLng = destinationLatLng,
+                originLabel = originLabel.ifBlank { "Your Location" },
+                originAddressOrNull = if (useCustomOrigin && originLatLng == null) originLabel else null,
+                context = appContext
             )
+            preferences.recordRecentRouteSearch(destinationLabel)
+            if (useCustomOrigin) {
+                preferences.recordRecentRouteSearch(originLabel)
+            }
             _plannedRoute.value = computed
             _hudStepOverrideIndex.value = null
             activePack.value?.let { pack ->
@@ -1631,6 +1705,34 @@ class MotoPackViewModel(
         viewModelScope.launch { preferences.setEcoRideMode(enabled) }
     }
 
+    fun setHudHapticsEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferences.setHudHapticsEnabled(enabled) }
+    }
+
+    fun setHapticIntensity(intensity: HapticIntensity) {
+        viewModelScope.launch { preferences.setHapticIntensity(intensity) }
+    }
+
+    fun setSmartBatterySaverEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferences.setSmartBatterySaverEnabled(enabled) }
+    }
+
+    fun setLargeFontMode(enabled: Boolean) {
+        viewModelScope.launch { preferences.setLargeFontMode(enabled) }
+    }
+
+    fun setSpeedUnit(unit: SpeedUnit) {
+        viewModelScope.launch { preferences.setSpeedUnit(unit) }
+    }
+
+    fun setDistanceUnit(unit: DistanceUnit) {
+        viewModelScope.launch { preferences.setDistanceUnit(unit) }
+    }
+
+    fun setTemperatureUnit(unit: TemperatureUnit) {
+        viewModelScope.launch { preferences.setTemperatureUnit(unit) }
+    }
+
     fun setManualOfflineMode(enabled: Boolean) {
         viewModelScope.launch { preferences.setManualOfflineMode(enabled) }
     }
@@ -1753,7 +1855,7 @@ class MotoPackViewModel(
                     currentFix = fix,
                     proactivePushEnabled = s.proactiveWeatherPushEnabled,
                     isOffline = offline,
-                    ecoMode = s.ecoRideMode
+                    ecoMode = s.ecoRideMode || s.smartBatterySaverEnabled
                 )
             }.collect { snapshot ->
                 RouteWeatherActionBus.updateMonitorSnapshot(snapshot)
@@ -1852,7 +1954,7 @@ class MotoPackViewModel(
                 myGpsFix,
                 hasRealGpsFix,
                 isEffectiveOffline,
-                settings.map { it.ecoRideMode }.distinctUntilChanged()
+                settings.map { it.ecoRideMode || it.smartBatterySaverEnabled }.distinctUntilChanged()
             ) { fix, realFix, offline, ecoMode ->
                 Pair(Triple(fix, realFix, offline), ecoMode)
             }.collect { (state, ecoMode) ->
@@ -2097,104 +2199,137 @@ class MotoPackViewModel(
             }
 
         // 4. Low Battery Guard
-        if (safety.battery.percent <= 20 && !safety.battery.isCharging && !safety.settings.ecoRideMode) {
+        if (safety.battery.percent <= 20 && !safety.battery.isCharging && !safety.settings.ecoRideMode && !safety.settings.smartBatterySaverEnabled) {
             advisories += HudSmartAdvisory(
                 severity = "CAUTION",
                 title = "Phone battery low (${safety.battery.percent}%)",
-                detail = "Switch to Battery Eco to protect route GPS.",
+                detail = "Enable Smart Battery Saver to preserve route GPS & haptics.",
                 tag = "BATTERY"
             )
         }
 
-        val steps = route?.navigationSteps.orEmpty()
-        if (route == null || steps.isEmpty()) {
-            return HudNavigationUiState(
-                hasActiveRoute = false,
-                routeName = route?.routeName ?: "Free Ride HUD",
-                currentInstruction = "Free Ride Mode",
-                currentManeuver = "STRAIGHT",
-                distanceToNextTurnMeters = 0,
-                smartAdvisories = advisories
-            )
-        }
-
-        val resolvedIdx = if (overrideIdx != null) {
-            overrideIdx.coerceIn(0, steps.lastIndex)
-        } else {
-            val upcomingIdx = steps.indexOfFirst { step ->
-                MotoRouteAndWeatherRepository.haversineKm(
-                    fix.lat,
-                    fix.lng,
-                    step.endLat,
-                    step.endLng
-                ) * 1000.0 > 35.0
-            }
-            if (upcomingIdx >= 0) upcomingIdx else steps.lastIndex
-        }
-
-        val currentStep = steps[resolvedIdx]
-        val liveDistToStepEndM = (MotoRouteAndWeatherRepository.haversineKm(
-            fix.lat,
-            fix.lng,
-            currentStep.endLat,
-            currentStep.endLng
-        ) * 1000.0).toInt().coerceAtLeast(10)
-
-        // When user is parked off-corridor or previewing steps manually, blend cleanly with step nominal distance
-        val displayTurnDistM = if (overrideIdx != null || liveDistToStepEndM > currentStep.distanceMeters * 3) {
-            currentStep.distanceMeters
-        } else {
-            liveDistToStepEndM
-        }
-
-        val progress = (1f - (displayTurnDistM.toFloat() / currentStep.distanceMeters.coerceAtLeast(50).toFloat()))
-            .coerceIn(0.05f, 1f)
-
-        // Sharp-Turn Speed Guard
-        val isSharpTurn = currentStep.maneuver.contains("SHARP", ignoreCase = true) ||
-            currentStep.maneuver.contains("UTURN", ignoreCase = true) ||
-            currentStep.maneuver.contains("TURN_LEFT", ignoreCase = true) ||
-            currentStep.maneuver.contains("TURN_RIGHT", ignoreCase = true)
-        if (isSharpTurn && displayTurnDistM <= 400 && fix.speedKmh >= 55.0) {
-            advisories.add(
-                0,
-                HudSmartAdvisory(
-                    severity = "CRITICAL",
-                    title = "Ease speed for turn in ${displayTurnDistM}m",
-                    detail = "Approaching ${currentStep.instruction} at ${fix.speedKmh.toInt()} km/h",
-                    tag = "CORNER GUARD"
-                )
-            )
-        }
-
-        val thenStep = steps.getOrNull(resolvedIdx + 1)
-        val remainingMeters = displayTurnDistM + steps.drop(resolvedIdx + 1).sumOf { it.distanceMeters }
-        val remainingKm = (remainingMeters / 1000.0).coerceAtLeast(0.1)
-        val remainingSec = ((displayTurnDistM.toFloat() / currentStep.distanceMeters.coerceAtLeast(1)) * currentStep.durationSec).toInt() +
-            steps.drop(resolvedIdx + 1).sumOf { it.durationSec }
-        val remainingMin = (remainingSec / 60).coerceAtLeast(1)
-
-        val nextFuel = route.fuelStations.firstOrNull()?.let { fuel ->
-            "${fuel.name.take(18)} (+${String.format("%.1f", fuel.distanceAlongKm)} km)"
-        }
-
-        return HudNavigationUiState(
-            hasActiveRoute = true,
-            routeName = route.routeName,
-            currentStepIndex = resolvedIdx,
-            totalSteps = steps.size,
-            currentInstruction = currentStep.instruction,
-            currentManeuver = currentStep.maneuver,
-            distanceToNextTurnMeters = displayTurnDistM,
-            stepProgressFraction = progress,
-            thenInstruction = thenStep?.instruction,
-            thenManeuver = thenStep?.maneuver,
-            thenDistanceMeters = thenStep?.distanceMeters,
-            remainingRouteKm = remainingKm,
-            remainingEtaMin = remainingMin,
-            nextFuelStopLabel = nextFuel,
-            smartAdvisories = advisories
+        return computeRouteHudNavigationState(
+            route = route,
+            fix = fix,
+            overrideIdx = overrideIdx,
+            baseAdvisories = advisories
         )
+    }
+
+    companion object {
+        fun computeRouteHudNavigationState(
+            route: ComputedMotoRoute?,
+            fix: LiveGpsFix,
+            overrideIdx: Int? = null,
+            baseAdvisories: List<HudSmartAdvisory> = emptyList()
+        ): HudNavigationUiState {
+            val advisories = baseAdvisories.toMutableList()
+            val steps = route?.navigationSteps.orEmpty()
+            if (route == null || steps.isEmpty()) {
+                return HudNavigationUiState(
+                    hasActiveRoute = false,
+                    routeName = route?.routeName ?: "Free Ride HUD",
+                    currentInstruction = "Free Ride Mode",
+                    currentManeuver = "STRAIGHT",
+                    distanceToNextTurnMeters = 0,
+                    smartAdvisories = advisories
+                )
+            }
+
+            val resolvedIdx = if (overrideIdx != null) {
+                overrideIdx.coerceIn(0, steps.lastIndex)
+            } else {
+                val upcomingIdx = steps.indexOfFirst { step ->
+                    MotoRouteAndWeatherRepository.haversineKm(
+                        fix.lat,
+                        fix.lng,
+                        step.endLat,
+                        step.endLng
+                    ) * 1000.0 > 35.0
+                }
+                if (upcomingIdx >= 0) upcomingIdx else steps.lastIndex
+            }
+
+            val currentStep = steps[resolvedIdx]
+            val liveDistToStepEndM = (MotoRouteAndWeatherRepository.haversineKm(
+                fix.lat,
+                fix.lng,
+                currentStep.endLat,
+                currentStep.endLng
+            ) * 1000.0).toInt().coerceAtLeast(10)
+
+            // When user is parked off-corridor or previewing steps manually, blend cleanly with step nominal distance
+            val displayTurnDistM = if (overrideIdx != null || liveDistToStepEndM > currentStep.distanceMeters * 3) {
+                currentStep.distanceMeters
+            } else {
+                liveDistToStepEndM
+            }
+
+            val progress = (1f - (displayTurnDistM.toFloat() / currentStep.distanceMeters.coerceAtLeast(50).toFloat()))
+                .coerceIn(0.05f, 1f)
+
+            // Sharp-Turn Speed Guard
+            val isSharpTurn = currentStep.maneuver.contains("SHARP", ignoreCase = true) ||
+                currentStep.maneuver.contains("UTURN", ignoreCase = true) ||
+                currentStep.maneuver.contains("TURN_LEFT", ignoreCase = true) ||
+                currentStep.maneuver.contains("TURN_RIGHT", ignoreCase = true)
+            if (isSharpTurn && displayTurnDistM <= 400 && fix.speedKmh >= 55.0) {
+                advisories.add(
+                    0,
+                    HudSmartAdvisory(
+                        severity = "CRITICAL",
+                        title = "Ease speed for turn in ${displayTurnDistM}m",
+                        detail = "Approaching ${currentStep.instruction} at ${fix.speedKmh.toInt()} km/h",
+                        tag = "CORNER GUARD"
+                    )
+                )
+            }
+
+            val thenStep = steps.getOrNull(resolvedIdx + 1)
+            val remainingMeters = displayTurnDistM + steps.drop(resolvedIdx + 1).sumOf { it.distanceMeters }
+            val remainingKm = (remainingMeters / 1000.0).coerceAtLeast(0.1)
+            val remainingSec = ((displayTurnDistM.toFloat() / currentStep.distanceMeters.coerceAtLeast(1)) * currentStep.durationSec).toInt() +
+                steps.drop(resolvedIdx + 1).sumOf { it.durationSec }
+            val remainingMin = (remainingSec / 60).coerceAtLeast(1)
+
+            val nextFuel = route.fuelStations.firstOrNull()?.let { fuel ->
+                "${fuel.name.take(18)} (+${String.format("%.1f", fuel.distanceAlongKm)} km)"
+            }
+
+            val offRouteDistM = TurnHapticFeedbackManager.distanceToRouteMeters(route, fix).toInt()
+            val offRoute = TurnHapticFeedbackManager.isOffRoute(route, fix)
+            if (offRoute) {
+                advisories.add(
+                    0,
+                    HudSmartAdvisory(
+                        severity = "CRITICAL",
+                        title = "Off route (${offRouteDistM} m)",
+                        detail = "Return toward ${currentStep.instruction}",
+                        tag = "OFF ROUTE"
+                    )
+                )
+            }
+
+            return HudNavigationUiState(
+                hasActiveRoute = true,
+                routeName = route.routeName,
+                currentStepIndex = resolvedIdx,
+                totalSteps = steps.size,
+                currentInstruction = currentStep.instruction,
+                currentManeuver = currentStep.maneuver,
+                distanceToNextTurnMeters = displayTurnDistM,
+                stepProgressFraction = progress,
+                thenInstruction = thenStep?.instruction,
+                thenManeuver = thenStep?.maneuver,
+                thenDistanceMeters = thenStep?.distanceMeters,
+                remainingRouteKm = remainingKm,
+                remainingEtaMin = remainingMin,
+                nextFuelStopLabel = nextFuel,
+                smartAdvisories = advisories,
+                isOffRoute = offRoute,
+                offRouteDistanceMeters = offRouteDistM
+            )
+        }
     }
 
     fun createPackMarker(
@@ -2720,6 +2855,10 @@ class MotoPackViewModel(
 
     fun stampPassportStop(location: BikerLocation, brewNote: String) {
         features.stampPassportStop(location, brewNote, _myGpsFix.value)
+    }
+
+    fun unstampPassportStop(location: BikerLocation) {
+        features.unstampPassportStop(location)
     }
 
     fun createBikerEvent(

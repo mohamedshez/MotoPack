@@ -5,9 +5,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -60,6 +63,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.model.GarageBike
 import com.example.data.model.GarageMaintenanceCalculator
@@ -68,10 +72,14 @@ import com.example.data.model.MaintenanceReminderItem
 import com.example.data.model.MaintenanceTaskType
 import com.example.data.model.ServiceHistoryLog
 import com.example.ui.theme.TelemetryMonoFontFamily
+import com.example.util.DistanceUnit
+import com.example.util.RiderUnits
+import com.example.util.UnitFormatter
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun GarageScreen(
     bikes: List<GarageBike>,
@@ -106,7 +114,8 @@ fun GarageScreen(
         notes: String
     ) -> Unit,
     onDeleteReminder: (itemId: String) -> Unit,
-    onDeleteServiceLog: (logId: String) -> Unit
+    onDeleteServiceLog: (logId: String) -> Unit,
+    units: RiderUnits = RiderUnits()
 ) {
     var selectedBikeId by rememberSaveable { mutableStateOf("") }
     var selectedSectionTab by rememberSaveable { mutableIntStateOf(0) }
@@ -149,7 +158,7 @@ fun GarageScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                     Text("My Moto Garage", style = MaterialTheme.typography.headlineMedium)
                     Text(
                         text = if (selectedBike != null) {
@@ -164,13 +173,14 @@ fun GarageScreen(
                 Button(
                     onClick = { showAddBikeDialog = true },
                     shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                     modifier = Modifier
-                        .height(48.dp)
+                        .defaultMinSize(minHeight = 48.dp)
                         .testTag("garage_add_bike_button")
                 ) {
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Add Bike")
+                    Text("Add Bike", maxLines = 1, softWrap = false)
                 }
             }
         }
@@ -278,53 +288,64 @@ fun GarageScreen(
                                 color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
                             ) {
                                 Text(
-                                    text = "${selectedBike.currentOdometerKm.toInt()} km",
+                                    text = UnitFormatter.formatDistanceKm(selectedBike.currentOdometerKm, units.distanceUnit, decimals = 0),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontFamily = TelemetryMonoFontFamily,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    softWrap = false,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                 )
                             }
                         }
 
-                        Row(
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             OutlinedButton(
-                                onClick = { onUpdateOdometer(selectedBike.id, selectedBike.currentOdometerKm + 50.0) },
+                                onClick = {
+                                    val stepKm = if (units.distanceUnit == DistanceUnit.MI) {
+                                        UnitFormatter.convertDistanceToKm(30.0, DistanceUnit.MI)
+                                    } else {
+                                        50.0
+                                    }
+                                    onUpdateOdometer(selectedBike.id, selectedBike.currentOdometerKm + stepKm)
+                                },
                                 shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
+                                    .defaultMinSize(minHeight = 48.dp)
                                     .testTag("garage_add_50km_button")
                             ) {
-                                Text("+50 km")
+                                val stepLabel = if (units.distanceUnit == DistanceUnit.MI) "+30 mi" else "+50 km"
+                                Text(stepLabel, maxLines = 1, softWrap = false)
                             }
                             OutlinedButton(
                                 onClick = { showOdometerDialogFor = selectedBike },
                                 shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
+                                    .defaultMinSize(minHeight = 48.dp)
                                     .testTag("garage_edit_odometer_button")
                             ) {
                                 Icon(Icons.Default.EditRoad, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Set Odo")
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Set Odo", maxLines = 1, softWrap = false)
                             }
                             Button(
                                 onClick = { showAddReminderFor = selectedBike },
                                 shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                                 modifier = Modifier
-                                    .weight(1.2f)
-                                    .height(48.dp)
+                                    .defaultMinSize(minHeight = 48.dp)
                                     .testTag("garage_add_reminder_button")
                             ) {
                                 Icon(Icons.Default.Schedule, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Reminder")
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Reminder", maxLines = 1, softWrap = false)
                             }
                         }
                     }
@@ -338,17 +359,31 @@ fun GarageScreen(
                         selected = selectedSectionTab == 0,
                         onClick = { selectedSectionTab = 0 },
                         shape = SegmentedButtonDefaults.itemShape(0, 2),
-                        modifier = Modifier.testTag("garage_tab_maintenance")
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("garage_tab_maintenance")
                     ) {
-                        Text("Maintenance (${bikeReminders.size})", maxLines = 1)
+                        Text(
+                            text = "Maintenance",
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                     SegmentedButton(
                         selected = selectedSectionTab == 1,
                         onClick = { selectedSectionTab = 1 },
                         shape = SegmentedButtonDefaults.itemShape(1, 2),
-                        modifier = Modifier.testTag("garage_tab_history")
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("garage_tab_history")
                     ) {
-                        Text("Service History (${bikeLogs.size})", maxLines = 1)
+                        Text(
+                            text = "Service History",
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
@@ -362,16 +397,23 @@ fun GarageScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Mileage Maintenance (${bikeReminders.size})",
-                            style = MaterialTheme.typography.titleMedium
+                            text = "Mileage Maintenance",
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 8.dp)
                         )
                         TextButton(
                             onClick = { serviceLogTarget = selectedBike to null },
-                            modifier = Modifier.testTag("garage_log_adhoc_service_button")
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("garage_log_adhoc_service_button")
                         ) {
                             Icon(Icons.Default.Build, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Log Custom")
+                            Text("Log Custom", maxLines = 1, softWrap = false)
                         }
                     }
                 }
@@ -399,9 +441,9 @@ fun GarageScreen(
                         MaintenanceHealthStatus.GOOD -> MaterialTheme.colorScheme.secondary
                     }
                     val statusLabel = when (computed.status) {
-                        MaintenanceHealthStatus.OVERDUE -> "OVERDUE by ${(-computed.remainingKm).toInt()} km"
-                        MaintenanceHealthStatus.DUE_SOON -> "DUE SOON • ${computed.remainingKm.toInt()} km left"
-                        MaintenanceHealthStatus.GOOD -> "${computed.remainingKm.toInt()} km remaining"
+                        MaintenanceHealthStatus.OVERDUE -> "OVERDUE by ${UnitFormatter.formatDistanceKm(-computed.remainingKm, units.distanceUnit, decimals = 0)}"
+                        MaintenanceHealthStatus.DUE_SOON -> "DUE SOON • ${UnitFormatter.formatDistanceKm(computed.remainingKm, units.distanceUnit, decimals = 0)} left"
+                        MaintenanceHealthStatus.GOOD -> "${UnitFormatter.formatDistanceKm(computed.remainingKm, units.distanceUnit, decimals = 0)} remaining"
                     }
                     Card(
                         shape = RoundedCornerShape(18.dp),
@@ -474,20 +516,24 @@ fun GarageScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Every ${computed.item.intervalKm.toInt()} km • Next at ${computed.item.nextDueOdometerKm.toInt()} km",
+                                    text = "Every ${UnitFormatter.formatDistanceKm(computed.item.intervalKm, units.distanceUnit, decimals = 0)} • Next at ${UnitFormatter.formatDistanceKm(computed.item.nextDueOdometerKm, units.distanceUnit, decimals = 0)}",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = 10.dp)
                                 )
                                 Button(
                                     onClick = { serviceLogTarget = selectedBike to computed.item },
                                     shape = RoundedCornerShape(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                                     modifier = Modifier
-                                        .height(48.dp)
+                                        .defaultMinSize(minHeight = 48.dp)
                                         .testTag("complete_service_${computed.item.id}")
                                 ) {
                                     Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Log Service Done")
+                                    Text("Log Service", maxLines = 1, softWrap = false)
                                 }
                             }
 
@@ -513,18 +559,29 @@ fun GarageScreen(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 8.dp)
                         ) {
                             Icon(Icons.Default.History, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                            Text("Service History (${bikeLogs.size})", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = "Service History",
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                         TextButton(
                             onClick = { serviceLogTarget = selectedBike to null },
-                            modifier = Modifier.testTag("garage_log_adhoc_service_button")
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("garage_log_adhoc_service_button")
                         ) {
                             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Log Service")
+                            Text("Log Service", maxLines = 1, softWrap = false)
                         }
                     }
                 }
@@ -563,7 +620,7 @@ fun GarageScreen(
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(log.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                                 Text(
-                                    text = "${log.odometerKm.toInt()} km • ${dateFmt.format(Date(log.performedAtMs))} • ${log.shopOrDiy}",
+                                    text = "${UnitFormatter.formatDistanceKm(log.odometerKm, units.distanceUnit, decimals = 0)} • ${dateFmt.format(Date(log.performedAtMs))} • ${log.shopOrDiy}",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontFamily = TelemetryMonoFontFamily,
                                     color = MaterialTheme.colorScheme.secondary
