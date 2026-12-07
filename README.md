@@ -1,11 +1,6 @@
-<p align="center">
-  <img src="docs/screenshots/route-planner.png" alt="Route planner with Snake Pass route" width="24%">
-  <img src="docs/screenshots/ai-scenic-routes.png" alt="AI scenic route suggester" width="24%">
-  <img src="docs/screenshots/weather-shield.png" alt="Weather shield and route corridor radar" width="24%">
-  <img src="docs/screenshots/garage.png" alt="Garage with maintenance reminders" width="24%">
-</p>
+<div align="center">
 
-<p align="center"><sub>Screens from an earlier build. Guest preview no longer has a time limit.</sub></p>
+<img src="app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" alt="MotoPack logo" width="112">
 
 # MotoPack 🏍️
 
@@ -15,6 +10,17 @@
 ![Kotlin 2.2](https://img.shields.io/badge/Kotlin-2.2-f5b301?style=for-the-badge&labelColor=121212&logo=kotlin&logoColor=white)
 ![Gradle 9.3](https://img.shields.io/badge/Gradle-9.3-f5b301?style=for-the-badge&labelColor=121212&logo=gradle&logoColor=white)
 ![Firebase BoM 34](https://img.shields.io/badge/Firebase_BoM-34-f5b301?style=for-the-badge&labelColor=121212&logo=firebase&logoColor=white)
+
+</div>
+
+<p align="center">
+  <img src="docs/screenshots/route-planner.png" alt="Route planner with Snake Pass route" width="24%">
+  <img src="docs/screenshots/ai-scenic-routes.png" alt="AI scenic route suggester" width="24%">
+  <img src="docs/screenshots/weather-shield.png" alt="Weather shield and route corridor radar" width="24%">
+  <img src="docs/screenshots/garage.png" alt="Garage with maintenance reminders" width="24%">
+</p>
+
+<p align="center"><sub>Screens from an earlier build. Guest preview no longer has a time limit.</sub></p>
 
 [Project page](https://www.shez.app/projects/MotoPack) · [Roadmap](ROADMAP.md)
 
