@@ -1,38 +1,24 @@
 <div align="center">
 
-<img src="app/src/main/res/drawable/ic_motopack_icon_1794578416374.jpg" alt="MotoPack logo" width="140" />
+<img src="app/src/main/res/drawable/ic_motopack_icon_1794578416374.jpg" alt="MotoPack logo" width="88">
 
 # MotoPack
 
 **Ride together. Stay together.**
 
-Real-time group riding for motorcyclists: a live rider radar on Google Maps, encrypted pack telemetry,
-elevation-aware routes, proactive weather alerts, push-to-talk voice and an offline mode for dead zones.
+### [🏍️ See the project page: shez.app/projects/MotoPack](https://www.shez.app/projects/MotoPack)
 
-![Platform](https://img.shields.io/badge/platform-Android%207.0%2B-2EE59D)
-![Kotlin](https://img.shields.io/badge/Kotlin-2.2-7F52FF)
-![Jetpack Compose](https://img.shields.io/badge/UI-Jetpack%20Compose-FFB300)
-![Firebase](https://img.shields.io/badge/backend-Firebase-38BDF8)
+[Screenshots](#screenshots) · [Build it locally](#build-it-on-your-computer) · [What is in this repository](#what-is-in-this-repository) · [Roadmap](ROADMAP.md) · [iOS handover guide](IOS_HANDOVER_GUIDE.md)
+
+![Android 7.0+](https://img.shields.io/badge/Android-7.0+-0f7a55?logo=android&logoColor=white)
+![Kotlin 2.2](https://img.shields.io/badge/Kotlin-2.2-7f52ff?logo=kotlin&logoColor=white)
+![Jetpack Compose](https://img.shields.io/badge/Jetpack_Compose-Material_3-3178c6?logo=jetpackcompose&logoColor=white)
+![Gradle 9.3](https://img.shields.io/badge/Gradle-9.3-121619?logo=gradle)
+![Firebase](https://img.shields.io/badge/Firebase-backend-b45309?logo=firebase&logoColor=white)
 
 </div>
 
----
-
-## Contents
-
-- [What it does](#what-it-does)
-- [Screenshots](#screenshots)
-- [Tech stack](#tech-stack)
-- [Getting started](#getting-started)
-- [Configuration](#configuration)
-- [Running the tests](#running-the-tests)
-- [Project layout](#project-layout)
-- [Architecture](#architecture)
-- [Firestore data model](#firestore-data-model)
-- [Security notes](#security-notes)
-- [Working with AI assistants](#working-with-ai-assistants)
-- [Known gaps](#known-gaps)
-- [Roadmap](ROADMAP.md)
+MotoPack is an Android app for motorcyclists riding in a group: a live rider radar on Google Maps, encrypted pack telemetry, elevation-aware routes, weather alerts, push-to-talk voice and an offline mode for dead zones.
 
 ## What it does
 
@@ -74,7 +60,7 @@ elevation-aware routes, proactive weather alerts, push-to-talk voice and an offl
 - **Networking:** Retrofit, OkHttp, Moshi, kotlinx.serialization
 - **Testing:** JUnit 4, Robolectric, Compose UI tests, Firebase Emulator Suite, `@firebase/rules-unit-testing`
 
-## Getting started
+## Build it on your computer
 
 This project was created in Google AI Studio, which supplies a few build files itself. A fresh clone needs
 those files added before it will build locally. The steps below cover each one.
@@ -84,26 +70,17 @@ those files added before it will build locally. The steps below cover each one.
 - [Android Studio](https://developer.android.com/studio) (latest stable), which bundles a suitable JDK and the Android SDK. Command-line builds need JDK 17 or newer.
 - Android SDK Platform 36
 - A Firebase project with **Authentication (Google)**, **Cloud Firestore**, **AI Logic** and **App Check** enabled
-- A Google Maps Platform API key and an OpenWeatherMap API key
+- Optional: a Google Maps Platform API key and an OpenWeatherMap API key (see [What works without API keys](#what-works-without-api-keys))
 - Node.js 20 or newer, only if you want to run the Firestore rules tests
 
 ### 1. Clone
 
 ```bash
-git clone git@github.com:mohamedshez/MotoPack.git
+git clone https://github.com/mohamedshez/MotoPack.git
+cd MotoPack
 ```
 
-### 2. Add the Gradle wrapper
-
-The repository has `gradle/wrapper/gradle-wrapper.properties` but no `gradlew` script or wrapper JAR.
-Opening the project in Android Studio works without them. For command-line builds, generate them once
-(needs a local Gradle, for example `brew install gradle`):
-
-```bash
-gradle wrapper --gradle-version 9.3.1
-```
-
-### 3. Create a debug keystore
+### 2. Create a debug keystore
 
 The debug build is signed with `debug.keystore` in the project root, which is git-ignored. Create one:
 
@@ -117,15 +94,16 @@ Print its SHA-1 so you can register it in Firebase (Google Sign-In fails without
 keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey
 ```
 
-### 4. Add `google-services.json`
+### 3. Add `google-services.json`
 
 In the Firebase console, register an Android app with package name `com.aistudio.motopack.rvkzmw`, add the
-SHA-1 from step 3, then download `google-services.json` into `app/`.
+SHA-1 from step 2, then download `google-services.json` into `app/`.
 
 This file is required. The sign-in code reads `R.string.default_web_client_id`, which the Google Services
-plugin generates from it, so the app does not compile without it.
+plugin generates from it, so the app does not compile without it. Git does not ignore this file, so take care
+not to commit it.
 
-### 5. Add your API keys
+### 4. Add your API keys
 
 ```bash
 cp .env.example .env
@@ -133,13 +111,23 @@ cp .env.example .env
 
 Then edit `.env` (see [Configuration](#configuration)). The file is git-ignored.
 
-### 6. Build and run
+### 5. Build and run
 
 ```bash
 ./gradlew installDebug
 ```
 
 Or press **Run** in Android Studio. Use an emulator image with Google Play services, or a physical device.
+
+## What works without API keys
+
+The app needs `google-services.json` to build, but the keys in `.env` are optional.
+
+| Part | Without the key |
+| --- | --- |
+| Google map (`MAPS_API_KEY`) | The map tiles do not load. |
+| Route planner (`MAPS_API_KEY`) | Shows estimated routes, times and fuel stops instead of live ones. Elevation comes from Open-Meteo. |
+| Rider weather alerts (`OPENWEATHER_API_KEY`) | Use Open-Meteo, which needs no key. |
 
 ## Configuration
 
@@ -178,9 +166,9 @@ Open-Meteo, used for forecasts and fallback elevation, needs no key.
 Release builds read `KEYSTORE_PATH` (default `my-upload-key.jks`), `STORE_PASSWORD` and `KEY_PASSWORD` from
 the environment, with key alias `upload`.
 
-## Running the tests
+## Check your changes
 
-**Unit and UI tests** (Robolectric, 46 tests). The two repository rule tests talk to the Firebase emulators
+**Unit and UI tests** (Robolectric, 61 tests). The two repository rule tests talk to the Firebase emulators
 on `127.0.0.1` (Firestore on 8085, Auth on 9099), so run the suite inside them:
 
 ```bash
@@ -200,42 +188,52 @@ npx firebase-tools emulators:exec --only firestore --project demo-no-project "no
 
 Each test task fails fast and times out after two minutes.
 
-## Project layout
+## If something goes wrong
 
-```text
-MotoPack/
-├── app/
-│   ├── build.gradle.kts            App module: SDK levels, signing, dependencies
-│   └── src/
-│       ├── main/
-│       │   ├── AndroidManifest.xml Permissions, services, FileProvider
-│       │   ├── java/com/example/
-│       │   │   ├── MainActivity.kt Entry point; routes weather notification actions
-│       │   │   ├── ai/             Gemini copilot, scenic route suggester, App Check setup
-│       │   │   ├── audio/          Push-to-talk recording and playback
-│       │   │   ├── auth/           Google Sign-In with Credential Manager
-│       │   │   ├── data/
-│       │   │   │   ├── crypto/     AES-GCM pack encryption
-│       │   │   │   ├── local/      Room database, DataStore, offline map areas
-│       │   │   │   ├── model/      Firestore, garage and event models
-│       │   │   │   ├── remote/     Routes, Elevation, Places and weather clients
-│       │   │   │   └── repository/ Pack, garage and events repositories
-│       │   │   ├── export/         Trip report PDF and sharing
-│       │   │   ├── location/       Foreground ride tracking, telemetry, notifications
-│       │   │   ├── mesh/           Wi-Fi Direct mesh and VPN service
-│       │   │   ├── ui/             Navigation, screens, theme, view model
-│       │   │   └── weather/        Proactive route weather engine
-│       │   └── res/                Icons, fonts, strings, themes
-│       ├── test/                   Robolectric unit, UI and emulator rule tests
-│       └── androidTest/            Instrumented test stub
-├── gradle/libs.versions.toml       Version catalog
-├── firestore.rules                 Security rules (default deny, per-collection validation)
-├── firestore.test.js               Security rules tests
-├── firebase.json                   Firestore database and emulator ports
-├── firebase-blueprint.json         JSON schema of the Firestore entities
-├── .env.example                    API key template
-└── docs/screenshots/               Images for this README
-```
+| Problem | Fix |
+| --- | --- |
+| `Unresolved reference: default_web_client_id` | `app/google-services.json` is missing. See step 3. |
+| The build can't find `debug.keystore` | Create it in the project root. See step 2. |
+| Google Sign-In fails | Register your keystore's SHA-1 in Firebase, then download `google-services.json` again. |
+| The map is blank | Check `MAPS_API_KEY` in `.env` and that Maps SDK for Android is enabled on the key. |
+| `./gradlew` can't find Java | Install JDK 17 or newer, or build from Android Studio. |
+| Repository rule tests fail to connect | Run them inside the Firebase emulators, as shown in [Check your changes](#check-your-changes). |
+
+## What is in this repository
+
+| Path | What it is |
+| --- | --- |
+| `app/build.gradle.kts` | The app module: SDK levels, signing and dependencies. |
+| `app/src/main/AndroidManifest.xml` | Permissions, services and the file provider. |
+| `app/src/main/java/com/example/` | The app code, in the packages below. |
+| `app/src/main/res/` | Icons, fonts, strings and themes. |
+| `app/src/test/` | Robolectric unit and UI tests, and the emulator rule tests. |
+| `app/src/androidTest/` | A stub for tests that run on a device. |
+| `gradle/libs.versions.toml` | The version of every dependency. |
+| `firestore.rules`, `firestore.test.js` | The security rules (deny by default) and their tests. |
+| `firebase.json` | The Firestore database and emulator ports. |
+| `firebase-blueprint.json` | JSON schema of the Firestore entities. |
+| `.env.example` | The API key template. |
+| `docs/screenshots/` | The images in this README. |
+| `ROADMAP.md`, `IOS_HANDOVER_GUIDE.md` | What is built and planned, and the guide for an iPhone and iPad version. |
+
+| Package | What it does |
+| --- | --- |
+| `MainActivity.kt` | Entry point. Routes weather notification actions. |
+| `ai/` | Gemini copilot, scenic route suggester and App Check setup. |
+| `audio/` | Push-to-talk recording and playback. |
+| `auth/` | Google Sign-In with Credential Manager. |
+| `data/crypto/` | AES-GCM pack encryption. |
+| `data/local/` | Room database, DataStore and offline map areas. |
+| `data/model/` | Firestore, garage and event models. |
+| `data/remote/` | Routes, Elevation, Places and weather clients. |
+| `data/repository/` | Pack, garage and events repositories. |
+| `export/` | Trip report PDF and sharing. |
+| `location/` | Foreground ride tracking, telemetry, turn haptics and notifications. |
+| `mesh/` | Wi-Fi Direct mesh and VPN service. |
+| `ui/` | Navigation, screens, theme and view model. |
+| `util/` | Unit formatting. |
+| `weather/` | Proactive route weather engine. |
 
 The code lives in the `com.example` namespace. The installed application ID is `com.aistudio.motopack.rvkzmw`.
 
@@ -311,7 +309,7 @@ Tips for using Claude, ChatGPT or another coding assistant on this repository:
 
 - Point the assistant at this README first, then at the specific package you are changing.
 - A few files are large. Ask for targeted reads of
-  [MotoPackViewModel.kt](app/src/main/java/com/example/ui/viewmodel/MotoPackViewModel.kt) (about 2,800 lines) and
+  [MotoPackViewModel.kt](app/src/main/java/com/example/ui/viewmodel/MotoPackViewModel.kt) (about 3,000 lines) and
   [MapRadarScreen.kt](app/src/main/java/com/example/ui/screens/MapRadarScreen.kt) (about 1,600 lines) instead of
   whole-file dumps.
 - When a change touches a Firestore document shape, update the model in `data/model/`,
@@ -322,8 +320,8 @@ Tips for using Claude, ChatGPT or another coding assistant on this repository:
 
 ## Known gaps
 
-- No Gradle wrapper script, debug keystore or `google-services.json` in the repository (see
-  [Getting started](#getting-started)).
+- No debug keystore or `google-services.json` in the repository (see
+  [Build it on your computer](#build-it-on-your-computer)), and no Windows `gradlew.bat`.
 - No `package.json` for the rules tests and no CI workflow.
 - No licence file. Until one is added, all rights are reserved by the author.
 - The namespace is still the template default, `com.example`.
@@ -332,4 +330,5 @@ Tips for using Claude, ChatGPT or another coding assistant on this repository:
 
 ## Roadmap
 
-Planned features and a checklist of everything built so far are in [ROADMAP.md](ROADMAP.md).
+Planned features and a checklist of everything built so far are in [ROADMAP.md](ROADMAP.md). Notes for an iPhone and iPad version
+are in the [iOS handover guide](IOS_HANDOVER_GUIDE.md).
