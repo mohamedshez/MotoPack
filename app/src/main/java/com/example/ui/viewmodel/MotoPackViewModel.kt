@@ -63,7 +63,9 @@ import com.example.data.repository.MotoPackRepository
 import com.example.location.AmbientLightState
 import com.example.location.DeviceBatteryState
 import com.example.location.DeviceTelemetryMonitor
+import com.example.location.HapticIntensity
 import com.example.location.LiveGpsFix
+import com.example.location.TurnHapticFeedbackManager
 import com.example.mesh.MeshIncomingEvent
 import com.example.mesh.MeshMessageBody
 import com.example.mesh.MeshTelemetryBody
@@ -151,7 +153,9 @@ data class HudNavigationUiState(
     val remainingRouteKm: Double = 0.0,
     val remainingEtaMin: Int = 0,
     val nextFuelStopLabel: String? = null,
-    val smartAdvisories: List<HudSmartAdvisory> = emptyList()
+    val smartAdvisories: List<HudSmartAdvisory> = emptyList(),
+    val isOffRoute: Boolean = false,
+    val offRouteDistanceMeters: Int = 0
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -753,6 +757,16 @@ class MotoPackViewModel(
         observeDeadZoneAutoActivation()
         observeProactiveRouteWeather()
         observeWeatherNotificationActions()
+        viewModelScope.launch {
+            combine(_plannedRoute, _hudStepOverrideIndex) { route, overrideIdx ->
+                route to overrideIdx
+            }.collect { (route, overrideIdx) ->
+                TurnHapticFeedbackManager.updateActiveNavigation(
+                    route = route,
+                    manualStepOverrideIndex = overrideIdx
+                )
+            }
+        }
     }
 
     fun onLocationPermissionResult(granted: Boolean) {
@@ -1695,6 +1709,10 @@ class MotoPackViewModel(
         viewModelScope.launch { preferences.setHudHapticsEnabled(enabled) }
     }
 
+    fun setHapticIntensity(intensity: HapticIntensity) {
+        viewModelScope.launch { preferences.setHapticIntensity(intensity) }
+    }
+
     fun setSmartBatterySaverEnabled(enabled: Boolean) {
         viewModelScope.launch { preferences.setSmartBatterySaverEnabled(enabled) }
     }
@@ -2278,6 +2296,20 @@ class MotoPackViewModel(
                 "${fuel.name.take(18)} (+${String.format("%.1f", fuel.distanceAlongKm)} km)"
             }
 
+            val offRouteDistM = TurnHapticFeedbackManager.distanceToRouteMeters(route, fix).toInt()
+            val offRoute = TurnHapticFeedbackManager.isOffRoute(route, fix)
+            if (offRoute) {
+                advisories.add(
+                    0,
+                    HudSmartAdvisory(
+                        severity = "CRITICAL",
+                        title = "Off route (${offRouteDistM} m)",
+                        detail = "Return toward ${currentStep.instruction}",
+                        tag = "OFF ROUTE"
+                    )
+                )
+            }
+
             return HudNavigationUiState(
                 hasActiveRoute = true,
                 routeName = route.routeName,
@@ -2293,7 +2325,9 @@ class MotoPackViewModel(
                 remainingRouteKm = remainingKm,
                 remainingEtaMin = remainingMin,
                 nextFuelStopLabel = nextFuel,
-                smartAdvisories = advisories
+                smartAdvisories = advisories,
+                isOffRoute = offRoute,
+                offRouteDistanceMeters = offRouteDistM
             )
         }
     }

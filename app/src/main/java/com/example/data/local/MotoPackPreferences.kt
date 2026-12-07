@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.location.HapticIntensity
 import com.example.ui.theme.HudThemeMode
 import com.example.util.DistanceUnit
 import com.example.util.RiderUnits
@@ -27,6 +28,7 @@ data class RiderSettings(
     val pttAutoPlay: Boolean = true,
     val proactiveWeatherPushEnabled: Boolean = true,
     val hudHapticsEnabled: Boolean = true,
+    val hapticIntensity: HapticIntensity = HapticIntensity.MEDIUM,
     val smartBatterySaverEnabled: Boolean = false,
     val largeFontMode: Boolean = false,
     val speedUnit: SpeedUnit = SpeedUnit.KMH,
@@ -61,6 +63,7 @@ class MotoPackPreferences(private val context: Context) {
         val PTT_AUTO_PLAY = booleanPreferencesKey("ptt_auto_play")
         val PROACTIVE_WEATHER_PUSH_ENABLED = booleanPreferencesKey("proactive_weather_push_enabled")
         val HUD_HAPTICS_ENABLED = booleanPreferencesKey("hud_haptics_enabled")
+        val HAPTIC_INTENSITY = stringPreferencesKey("haptic_intensity")
         val SMART_BATTERY_SAVER_ENABLED = booleanPreferencesKey("smart_battery_saver_enabled")
         val LARGE_FONT_MODE = booleanPreferencesKey("large_font_mode")
         val SPEED_UNIT = stringPreferencesKey("speed_unit")
@@ -84,6 +87,9 @@ class MotoPackPreferences(private val context: Context) {
         val tempUnit = prefs[Keys.TEMPERATURE_UNIT]?.let {
             runCatching { TemperatureUnit.valueOf(it) }.getOrNull()
         } ?: TemperatureUnit.C
+        val hapticIntensity = prefs[Keys.HAPTIC_INTENSITY]?.let {
+            runCatching { HapticIntensity.valueOf(it) }.getOrNull()
+        } ?: HapticIntensity.MEDIUM
         RiderSettings(
             hudThemeMode = mode,
             ecoRideMode = prefs[Keys.ECO_RIDE_MODE] ?: false,
@@ -94,6 +100,7 @@ class MotoPackPreferences(private val context: Context) {
             pttAutoPlay = prefs[Keys.PTT_AUTO_PLAY] ?: true,
             proactiveWeatherPushEnabled = prefs[Keys.PROACTIVE_WEATHER_PUSH_ENABLED] ?: true,
             hudHapticsEnabled = prefs[Keys.HUD_HAPTICS_ENABLED] ?: true,
+            hapticIntensity = hapticIntensity,
             smartBatterySaverEnabled = prefs[Keys.SMART_BATTERY_SAVER_ENABLED] ?: false,
             largeFontMode = prefs[Keys.LARGE_FONT_MODE] ?: false,
             speedUnit = speedUnit,
@@ -167,6 +174,10 @@ class MotoPackPreferences(private val context: Context) {
 
     suspend fun setHudHapticsEnabled(enabled: Boolean) {
         context.motoPackDataStore.edit { it[Keys.HUD_HAPTICS_ENABLED] = enabled }
+    }
+
+    suspend fun setHapticIntensity(intensity: HapticIntensity) {
+        context.motoPackDataStore.edit { it[Keys.HAPTIC_INTENSITY] = intensity.name }
     }
 
     suspend fun setSmartBatterySaverEnabled(enabled: Boolean) {
