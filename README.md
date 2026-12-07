@@ -1,64 +1,62 @@
-<div align="center">
+<p align="center">
+  <img src="docs/screenshots/route-planner.png" alt="Route planner with Snake Pass route" width="24%">
+  <img src="docs/screenshots/ai-scenic-routes.png" alt="AI scenic route suggester" width="24%">
+  <img src="docs/screenshots/weather-shield.png" alt="Weather shield and route corridor radar" width="24%">
+  <img src="docs/screenshots/garage.png" alt="Garage with maintenance reminders" width="24%">
+</p>
 
-<img src="app/src/main/res/drawable/ic_motopack_icon_1794578416374.jpg" alt="MotoPack logo" width="88">
+<p align="center"><sub>Screens from an earlier build. Guest preview no longer has a time limit.</sub></p>
 
-# MotoPack
+# MotoPack 🏍️
 
-**Ride together. Stay together.**
+**Ride together. Stay together.** An Android app for motorcyclists riding in a group: see everyone on a live map, talk without stopping, and know what weather is ahead.
 
-### [🏍️ See the project page: shez.app/projects/MotoPack](https://www.shez.app/projects/MotoPack)
+`Android 7.0+` `Kotlin 2.2` `Jetpack Compose` `Firebase` `Google Maps` · [Project page](https://www.shez.app/projects/MotoPack) · [Roadmap](ROADMAP.md)
 
-[Screenshots](#screenshots) · [Build it locally](#build-it-on-your-computer) · [What is in this repository](#what-is-in-this-repository) · [Roadmap](ROADMAP.md) · [iOS handover guide](IOS_HANDOVER_GUIDE.md)
+## The ride
 
-![Android 7.0+](https://img.shields.io/badge/Android-7.0+-0f7a55?logo=android&logoColor=white)
-![Kotlin 2.2](https://img.shields.io/badge/Kotlin-2.2-7f52ff?logo=kotlin&logoColor=white)
-![Jetpack Compose](https://img.shields.io/badge/Jetpack_Compose-Material_3-3178c6?logo=jetpackcompose&logoColor=white)
-![Gradle 9.3](https://img.shields.io/badge/Gradle-9.3-121619?logo=gradle)
-![Firebase](https://img.shields.io/badge/Firebase-backend-b45309?logo=firebase&logoColor=white)
+### 🌅 Before you set off
 
-</div>
+- **Plan a route** with an elevation and grade profile and fuel stops, from the Google Routes and Places APIs.
+- **Or ask for one.** The AI suggester offers twisties, scenic views, a café cruise or smooth flow.
+- **Gather the pack.** Share an invite code, chat, set challenges and plan events. Up to 30 riders.
+- **Check the bike.** The garage keeps your bikes, maintenance reminders with health status, and service history.
 
-MotoPack is an Android app for motorcyclists riding in a group: a live rider radar on Google Maps, encrypted pack telemetry, elevation-aware routes, weather alerts, push-to-talk voice and an offline mode for dead zones.
+### 🛣️ On the road
 
-## What it does
+- **Pack radar.** Position, speed, heading and altitude of every rider, and an alert when someone drops off the back. Shared pins and a pack photo gallery too.
+- **Rider HUD.** Full-screen 3D map with a moving motorcycle marker, turn banner, speed limit sign, turn haptics, Light/Dark theme, red Auto-Night mode and Smart Battery Saver.
+- **Push to talk.** Voice clips of up to 20 seconds (AMR or AAC) that play automatically.
+- **AI copilot.** Gemini gives convoy advice, safety briefings and short spoken callouts, through Firebase AI Logic.
 
-| Area | Features |
-| --- | --- |
-| **Map and radar** | Live position, speed, heading and altitude of every rider in your pack on Google Maps. Separation alerts when someone drops off the back. Shared pins and a pack photo gallery. |
-| **Packs** | Create a pack, share an invite code, chat, send urgent "ring / ping" alerts, set challenges and plan pack events. Up to 30 members per pack. |
-| **Route planner** | Routes from the Google Routes API with an elevation and grade profile, fuel stops from Places, and an AI scenic route suggester (twisties, scenic views, café cruise or smooth flow). |
-| **Weather shield** | Scans the corridor ahead for thunderstorms, heavy rain, crosswinds and ice risk, then sends a notification with one-tap "route to safe stop" or "detour around hazard" actions. |
-| **Rider HUD** | Full-screen 3D navigation map with moving motorcycle marker, glanceable turn banner, speed limit road sign, system-matched Light/Dark theme, Auto-Night ambient red mode, turn haptics, and Smart Battery Saver. |
-| **AI copilot** | Gemini-powered convoy advice, structured safety briefings and short spoken HUD callouts, through Firebase AI Logic. |
-| **Push to talk** | Short voice clips (up to 20 s, AMR or AAC) sent to the pack, with auto-play and an offline queue. |
-| **Offline mode** | Download map areas, cache routes, riders and pins in Room, and queue breadcrumbs and voice clips until signal returns. |
-| **P2P convoy mesh** | Experimental Wi-Fi Direct and local-network relay for telemetry, chat, voice and SOS between nearby riders with no mobile signal. |
-| **Emergency SOS** | An SOS sheet that alerts the pack with your position and offers a locale-aware emergency number. |
-| **Garage** | Your bikes, maintenance reminders with health status, and a service history log. |
-| **Events and passport** | Biker events and a "Biker & Brew Passport" that collects stamps and ranks. |
-| **Trip reports** | A trip summary dashboard with a formatted PDF export and a share-to-social caption. |
-| **Guest preview** | Try routes, full-screen Rider HUD, events, garage and trip reports without an account or time limit. Pack radar, cloud sync and voice need Google Sign-In. |
+### ⛈️ When it goes wrong
 
-## Screenshots
+- **Weather shield.** Scans the road ahead for thunderstorms, heavy rain, crosswinds and ice risk. One tap routes you to a safe stop or around the hazard.
+- **No signal.** Maps, routes, riders and pins are stored on the phone. Breadcrumbs and voice clips wait until signal returns.
+- **No signal at all.** An experimental Wi-Fi Direct mesh passes telemetry, chat, voice and SOS between nearby riders.
+- **SOS.** Alerts the pack with your position and offers the local emergency number. "Ring / ping" alerts cover anything less serious.
 
-| Sign-in | Route planner | AI scenic routes | Weather shield |
-| :---: | :---: | :---: | :---: |
-| <img src="docs/screenshots/sign-in.png" alt="Sign-in screen" width="230" /> | <img src="docs/screenshots/route-planner.png" alt="Route planner with Snake Pass route" width="230" /> | <img src="docs/screenshots/ai-scenic-routes.png" alt="AI scenic route suggester" width="230" /> | <img src="docs/screenshots/weather-shield.png" alt="Proactive weather shield and route corridor radar" width="230" /> |
+### ☕ Back at the café
 
-| Events | Garage | Trip summary |
-| :---: | :---: | :---: |
-| <img src="docs/screenshots/events.png" alt="Events and Brew Passport" width="230" /> | <img src="docs/screenshots/garage.png" alt="Garage with maintenance reminders" width="230" /> | <img src="docs/screenshots/guest-preview-summary.png" alt="Guest preview, trip summary tab" width="230" /> |
+<img src="docs/screenshots/events.png" alt="Events and Brew Passport" width="200" align="right">
 
-## Tech stack
+- **Biker & Brew Passport.** Find biker events, collect stamps and climb the ranks.
+- **Trip report.** A summary dashboard, a PDF export and a caption to share.
 
-- **Language and UI:** Kotlin 2.2, Jetpack Compose (Material 3), Navigation Compose with type-safe routes
-- **Build:** Gradle 9.3.1, Android Gradle Plugin 9.1.1, KSP, version catalog in [gradle/libs.versions.toml](gradle/libs.versions.toml)
-- **Android targets:** `minSdk` 24, `targetSdk` 36, Java 11 bytecode
-- **Backend:** Firebase Auth (Google Sign-In through Credential Manager), Cloud Firestore, Firebase AI Logic (Gemini), App Check
-- **Maps and data:** Google Maps Compose, Routes API, Elevation API, Places API (New), OpenWeatherMap, Open-Meteo
-- **Local storage:** Room (offline cache and queues), DataStore (preferences)
-- **Networking:** Retrofit, OkHttp, Moshi, kotlinx.serialization
-- **Testing:** JUnit 4, Robolectric, Compose UI tests, Firebase Emulator Suite, `@firebase/rules-unit-testing`
+**Just looking?** Guest preview opens routes, the HUD, events, the garage and trip reports with no account or time limit. Pack radar, cloud sync and voice need Google Sign-In.
+
+<br clear="right">
+
+<details>
+<summary><b>📸 Two more screens: sign-in and trip summary</b></summary>
+
+<img src="docs/screenshots/sign-in.png" alt="Sign-in screen" width="230"> <img src="docs/screenshots/guest-preview-summary.png" alt="Guest preview, trip summary tab" width="230">
+
+</details>
+
+---
+
+# In the workshop
 
 ## Build it on your computer
 
@@ -129,7 +127,43 @@ The app needs `google-services.json` to build, but the keys in `.env` are option
 | Route planner (`MAPS_API_KEY`) | Shows estimated routes, times and fuel stops instead of live ones. Elevation comes from Open-Meteo. |
 | Rider weather alerts (`OPENWEATHER_API_KEY`) | Use Open-Meteo, which needs no key. |
 
-## Configuration
+## Breakdown cover
+
+| Problem | Fix |
+| --- | --- |
+| `Unresolved reference: default_web_client_id` | `app/google-services.json` is missing. See step 3. |
+| The build can't find `debug.keystore` | Create it in the project root. See step 2. |
+| Google Sign-In fails | Register your keystore's SHA-1 in Firebase, then download `google-services.json` again. |
+| The map is blank | Check `MAPS_API_KEY` in `.env` and that Maps SDK for Android is enabled on the key. |
+| `./gradlew` can't find Java | Install JDK 17 or newer, or build from Android Studio. |
+| Repository rule tests fail to connect | Run them inside the Firebase emulators, as shown in [Check your changes](#check-your-changes). |
+
+## Check your changes
+
+**Unit and UI tests** (Robolectric, 61 tests). The two repository rule tests talk to the Firebase emulators
+on `127.0.0.1` (Firestore on 8085, Auth on 9099), so run the suite inside them:
+
+```bash
+npx firebase-tools emulators:exec --only firestore,auth --project demo-no-project "./gradlew testDebugUnitTest"
+```
+
+**Firestore security rules** (Node test runner, 12 tests in [firestore.test.js](firestore.test.js)). There is
+no `package.json`, so install the two dependencies first:
+
+```bash
+npm install --no-save @firebase/rules-unit-testing firebase
+```
+
+```bash
+npx firebase-tools emulators:exec --only firestore --project demo-no-project "node --test firestore.test.js"
+```
+
+Each test task fails fast and times out after two minutes.
+
+<details>
+<summary><b>🔧 Configuration: API keys, Firebase and release signing</b></summary>
+
+<a name="configuration"></a>
 
 ### API keys (`.env`)
 
@@ -166,40 +200,52 @@ Open-Meteo, used for forecasts and fallback elevation, needs no key.
 Release builds read `KEYSTORE_PATH` (default `my-upload-key.jks`), `STORE_PASSWORD` and `KEY_PASSWORD` from
 the environment, with key alias `upload`.
 
-## Check your changes
+</details>
 
-**Unit and UI tests** (Robolectric, 61 tests). The two repository rule tests talk to the Firebase emulators
-on `127.0.0.1` (Firestore on 8085, Auth on 9099), so run the suite inside them:
+<details>
+<summary><b>🧰 Tech stack</b></summary>
 
-```bash
-npx firebase-tools emulators:exec --only firestore,auth --project demo-no-project "./gradlew testDebugUnitTest"
+- **Language and UI:** Kotlin 2.2, Jetpack Compose (Material 3), Navigation Compose with type-safe routes
+- **Build:** Gradle 9.3.1, Android Gradle Plugin 9.1.1, KSP, version catalog in [gradle/libs.versions.toml](gradle/libs.versions.toml)
+- **Android targets:** `minSdk` 24, `targetSdk` 36, Java 11 bytecode
+- **Backend:** Firebase Auth (Google Sign-In through Credential Manager), Cloud Firestore, Firebase AI Logic (Gemini), App Check
+- **Maps and data:** Google Maps Compose, Routes API, Elevation API, Places API (New), OpenWeatherMap, Open-Meteo
+- **Local storage:** Room (offline cache and queues), DataStore (preferences)
+- **Networking:** Retrofit, OkHttp, Moshi, kotlinx.serialization
+- **Testing:** JUnit 4, Robolectric, Compose UI tests, Firebase Emulator Suite, `@firebase/rules-unit-testing`
+
+</details>
+
+## Under the tank
+
+```mermaid
+flowchart TD
+    UI["Compose screens<br/>Map, Route, Events, Garage, Pack, HUD"] --> VM["MotoPackViewModel<br/>+ RiderGarageEventsFeatureDelegate"]
+    VM --> Repo["Repositories<br/>Pack, Garage, Events"]
+    VM --> Remote["Remote clients<br/>Routes, Elevation, Places, Weather"]
+    VM --> AI["Gemini services<br/>Copilot, Scenic routes"]
+    VM --> Local["Room + DataStore<br/>offline cache and queues"]
+    VM --> Mesh["P2P mesh manager"]
+    Repo --> Crypto["PackCrypto<br/>AES-256-GCM"]
+    Crypto --> FS[("Cloud Firestore")]
+    Mesh --> Crypto
+    Track["RideTrackingService<br/>foreground location"] --> VM
+    Weather["RouteWeatherPushService<br/>+ ProactiveRouteWeatherEngine"] --> Notif["Notifications"]
+    Notif --> Bus["RouteWeatherActionBus"] --> VM
 ```
 
-**Firestore security rules** (Node test runner, 12 tests in [firestore.test.js](firestore.test.js)). There is
-no `package.json`, so install the two dependencies first:
+- **Single activity.** [MainActivity.kt](app/src/main/java/com/example/MainActivity.kt) hosts `MotoPackRoot` in
+  [MotoPackApp.kt](app/src/main/java/com/example/ui/MotoPackApp.kt), which owns navigation. Phones get a bottom
+  bar and screens 600 dp or wider get a navigation rail.
+- **One view model.** [MotoPackViewModel.kt](app/src/main/java/com/example/ui/viewmodel/MotoPackViewModel.kt)
+  holds app state as `StateFlow`s and coordinates repositories, services and the offline queue.
+- **Online first, offline capable.** Telemetry and messages go to Firestore when connected. Without signal they
+  are queued in Room and can be relayed over the local mesh.
+- **Foreground services.** `RideTrackingService` (location), `RouteWeatherPushService` (data sync) and
+  `MotoPackMeshVpnService` (VPN) keep rides running with the screen off.
 
-```bash
-npm install --no-save @firebase/rules-unit-testing firebase
-```
-
-```bash
-npx firebase-tools emulators:exec --only firestore --project demo-no-project "node --test firestore.test.js"
-```
-
-Each test task fails fast and times out after two minutes.
-
-## If something goes wrong
-
-| Problem | Fix |
-| --- | --- |
-| `Unresolved reference: default_web_client_id` | `app/google-services.json` is missing. See step 3. |
-| The build can't find `debug.keystore` | Create it in the project root. See step 2. |
-| Google Sign-In fails | Register your keystore's SHA-1 in Firebase, then download `google-services.json` again. |
-| The map is blank | Check `MAPS_API_KEY` in `.env` and that Maps SDK for Android is enabled on the key. |
-| `./gradlew` can't find Java | Install JDK 17 or newer, or build from Android Studio. |
-| Repository rule tests fail to connect | Run them inside the Firebase emulators, as shown in [Check your changes](#check-your-changes). |
-
-## What is in this repository
+<details>
+<summary><b>🗂️ What is in this repository</b></summary>
 
 | Path | What it is |
 | --- | --- |
@@ -237,35 +283,10 @@ Each test task fails fast and times out after two minutes.
 
 The code lives in the `com.example` namespace. The installed application ID is `com.aistudio.motopack.rvkzmw`.
 
-## Architecture
+</details>
 
-```mermaid
-flowchart TD
-    UI["Compose screens<br/>Map, Route, Events, Garage, Pack, HUD"] --> VM["MotoPackViewModel<br/>+ RiderGarageEventsFeatureDelegate"]
-    VM --> Repo["Repositories<br/>Pack, Garage, Events"]
-    VM --> Remote["Remote clients<br/>Routes, Elevation, Places, Weather"]
-    VM --> AI["Gemini services<br/>Copilot, Scenic routes"]
-    VM --> Local["Room + DataStore<br/>offline cache and queues"]
-    VM --> Mesh["P2P mesh manager"]
-    Repo --> Crypto["PackCrypto<br/>AES-256-GCM"]
-    Crypto --> FS[("Cloud Firestore")]
-    Mesh --> Crypto
-    Track["RideTrackingService<br/>foreground location"] --> VM
-    Weather["RouteWeatherPushService<br/>+ ProactiveRouteWeatherEngine"] --> Notif["Notifications"]
-    Notif --> Bus["RouteWeatherActionBus"] --> VM
-```
-
-- **Single activity.** [MainActivity.kt](app/src/main/java/com/example/MainActivity.kt) hosts `MotoPackRoot` in
-  [MotoPackApp.kt](app/src/main/java/com/example/ui/MotoPackApp.kt), which owns navigation. Phones get a bottom
-  bar and screens 600 dp or wider get a navigation rail.
-- **One view model.** [MotoPackViewModel.kt](app/src/main/java/com/example/ui/viewmodel/MotoPackViewModel.kt)
-  holds app state as `StateFlow`s and coordinates repositories, services and the offline queue.
-- **Online first, offline capable.** Telemetry and messages go to Firestore when connected. Without signal they
-  are queued in Room and can be relayed over the local mesh.
-- **Foreground services.** `RideTrackingService` (location), `RouteWeatherPushService` (data sync) and
-  `MotoPackMeshVpnService` (VPN) keep rides running with the screen off.
-
-## Firestore data model
+<details>
+<summary><b>🗄️ Firestore data model</b></summary>
 
 Everything is denied by default, then opened per collection with field-level validation. The full schema is in
 [firebase-blueprint.json](firebase-blueprint.json).
@@ -291,19 +312,10 @@ packs/{packId}
 └── events/{eventId}
 ```
 
-## Security notes
+</details>
 
-- Pack telemetry and messages are encrypted on the device with AES-256-GCM and a random 12-byte IV per message
-  before they are written to Firestore. See [PackCrypto.kt](app/src/main/java/com/example/data/crypto/PackCrypto.kt).
-- **Limitation:** the pack key is a single SHA-256 hash of the invite code and a salt, and both are stored in
-  Firestore. That keeps data private from non-members, but anyone with database access can derive the key, so
-  this is not end-to-end encryption in the strict sense. A proper key derivation function and a key that never
-  leaves members' devices would close the gap.
-- Never commit `.env`, `google-services.json`, `debug.keystore` or any release keystore. Restrict the Maps key
-  to this app's package name and SHA-1 in the Google Cloud console.
-- Background ride tracking runs in a foreground service with a visible notification.
-
-## Working with AI assistants
+<details>
+<summary><b>🤖 Working with AI assistants</b></summary>
 
 Tips for using Claude, ChatGPT or another coding assistant on this repository:
 
@@ -317,6 +329,20 @@ Tips for using Claude, ChatGPT or another coding assistant on this repository:
   together. The rules validate every field, so a missed update shows up as a permission error at runtime.
 - The comments in [app/build.gradle.kts](app/build.gradle.kts) that say "do not remove or modify" protect the
   signing setup AI Studio relies on. Leave them in place if you still build there.
+
+</details>
+
+## Security notes
+
+- Pack telemetry and messages are encrypted on the device with AES-256-GCM and a random 12-byte IV per message
+  before they are written to Firestore. See [PackCrypto.kt](app/src/main/java/com/example/data/crypto/PackCrypto.kt).
+- **Limitation:** the pack key is a single SHA-256 hash of the invite code and a salt, and both are stored in
+  Firestore. That keeps data private from non-members, but anyone with database access can derive the key, so
+  this is not end-to-end encryption in the strict sense. A proper key derivation function and a key that never
+  leaves members' devices would close the gap.
+- Never commit `.env`, `google-services.json`, `debug.keystore` or any release keystore. Restrict the Maps key
+  to this app's package name and SHA-1 in the Google Cloud console.
+- Background ride tracking runs in a foreground service with a visible notification.
 
 ## Known gaps
 
