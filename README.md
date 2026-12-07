@@ -331,4 +331,4 @@ Tips for using Claude, ChatGPT or another coding assistant on this repository:
 ## Roadmap
 
 Planned features and a checklist of everything built so far are in [ROADMAP.md](ROADMAP.md). Notes for an iPhone and iPad version
-are in the [iOS handover guide](IOS_HANDOVER_GUIDE.md).
+are in the [iOS handover guide](IOS_HANDOVER_GUIDE.md), with more detail in [docs/IOS_HANDOVER.md](docs/IOS_HANDOVER.md).
