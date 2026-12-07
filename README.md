@@ -11,7 +11,12 @@
 
 **Ride together. Stay together.** An Android app for motorcyclists riding in a group: see everyone on a live map, talk without stopping, and know what weather is ahead.
 
-`Android 7.0+` `Kotlin 2.2` `Jetpack Compose` `Firebase` `Google Maps` · [Project page](https://www.shez.app/projects/MotoPack) · [Roadmap](ROADMAP.md)
+![Android 7.0+](https://img.shields.io/badge/Android-7.0%2B-f5b301?style=for-the-badge&labelColor=121212&logo=android&logoColor=white)
+![Kotlin 2.2](https://img.shields.io/badge/Kotlin-2.2-f5b301?style=for-the-badge&labelColor=121212&logo=kotlin&logoColor=white)
+![Gradle 9.3](https://img.shields.io/badge/Gradle-9.3-f5b301?style=for-the-badge&labelColor=121212&logo=gradle&logoColor=white)
+![Firebase BoM 34](https://img.shields.io/badge/Firebase_BoM-34-f5b301?style=for-the-badge&labelColor=121212&logo=firebase&logoColor=white)
+
+[Project page](https://www.shez.app/projects/MotoPack) · [Roadmap](ROADMAP.md)
 
 ## The ride
 
